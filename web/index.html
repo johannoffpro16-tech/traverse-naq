@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#124d46">
+  <meta name="description" content="Explorez les réseaux, lignes, arrêts et horaires de Nouvelle-Aquitaine avec Traverse, un projet indépendant fondé sur les données ouvertes.">
+  <title>Traverse · Nouvelle-Aquitaine</title>
+  <link rel="stylesheet" href="vendor/leaflet.css">
+  <link rel="stylesheet" href="vendor/MarkerCluster.css">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="naq-theme.css">
+  <script defer src="vendor/leaflet.js"></script>
+  <link rel="stylesheet" href="vendor/maplibre-gl.css"><script defer src="vendor/maplibre-gl.js"></script><script defer src="vendor/leaflet-gl.js"></script>
+  <script defer src="vendor/markercluster.js"></script>
+  <script defer src="settings.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#search">Aller à la recherche</a>
+  <aside class="sidebar" aria-label="Explorer les transports">
+    <header class="brand">
+      <div class="brand-icon" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M5 8h13a5 5 0 0 1 5 5v6a5 5 0 0 0 5 5h-7a5 5 0 0 1-5-5v-6a5 5 0 0 0-5-5H5"/><circle cx="5" cy="8" r="2.5"/><circle cx="28" cy="24" r="2.5"/></svg></div>
+      <div><span class="wordmark">traverse<span class="brand-dot">.</span></span><p>Mobilités · Nouvelle-Aquitaine</p></div>
+      <span class="version">BÊTA</span>
+    </header>
+    <div class="intro"><h1>Autour de moi</h1><button id="now-open" class="tool active">Les prochains départs à proximité</button> <button id="plan-open" class="tool">Rechercher un trajet →</button></div>
+    <dialog id="planner"><div class="dialog-header"><h2>Trajets et correspondances</h2><button class="close" id="plan-close" aria-label="Fermer">×</button></div>
+    <form id="plan-form"><label class="address-toggle"><input type="checkbox" id="plan-address"> Saisir des adresses</label><p class="muted">Si cette option est cochée, les adresses sont envoyées au géocodeur public de l’IGN. Sinon, choisis un arrêt dans la liste.</p><label>Départ<input type="search" id="plan-from" required autocomplete="off" placeholder="Adresse ou arrêt"></label><div id="from-options"></div>
+    <button type="button" class="text-button" id="plan-swap">⇅ Inverser le trajet</button>
+    <label>Arrivée<input type="search" id="plan-to" required autocomplete="off" placeholder="Adresse ou arrêt"></label><div id="to-options"></div>
+    <label>Mode<select id="plan-mode"><option value="transit">Transports en commun</option><option value="bike">Mon vélo + transports</option></select></label><p class="otp-note">Les trajets en transports passent par Transitous/MOTIS. Le temps réel Traverse est ajouté seulement quand les identifiants GTFS correspondent sans ambiguïté. Le mode vélo + transports utilise le graphe OTP local. <a href="https://transitous.org/sources/" target="_blank" rel="noopener noreferrer">Sources et licences Transitous ↗</a></p><label>Partir à <input type="datetime-local" id="plan-time"></label><button class="tool" type="submit">Rechercher l’itinéraire</button></form>
+    <div id="plan-result" aria-live="polite"></div></dialog>
+    <div class="search-wrap"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Un réseau, une ligne, un arrêt…" autocomplete="off" aria-label="Rechercher un réseau, une ligne ou un arrêt"><kbd>/</kbd></div>
+    <div class="network-filter"><label for="network">Réseau</label><select id="network"><option value="">Toute la région</option></select></div>
+    <nav class="tabs" aria-label="Contenu de l’explorateur">
+      <button class="active" data-tab="networks" aria-pressed="true">Réseaux</button>
+      <button data-tab="stops" aria-pressed="false">Arrêts</button>
+      <button data-tab="favorites" aria-pressed="false">Favoris</button>
+    </nav>
+    <div class="list-heading"><h2 id="list-title">Explorer la région</h2><span id="list-count"></span></div>
+    <div id="results" class="results" aria-live="polite"><p class="empty">Chargement des réseaux…</p></div>
+    <footer class="sidebar-footer"><div class="foot-stats" id="stats">Connexion aux données…</div><button id="coverage-button" class="text-button">Données & couverture ↗</button><small>Traverse · Projet indépendant, non affilié à la Région ou aux opérateurs</small></footer>
+  </aside>
+  <main class="map-area" aria-label="Carte des transports">
+    <div id="map" aria-label="Carte interactive de Nouvelle-Aquitaine"></div>
+    <div class="map-top">
+      <div class="location-pill"><span class="location-dot"></span><span id="location-label">Nouvelle-Aquitaine</span></div>
+      <button id="region-button" class="map-button">Vue régionale</button>
+    </div>
+    <div class="map-tools" aria-label="Couches de la carte">
+      <button id="live-button" class="tool active" aria-pressed="true"><span class="live-dot"></span>Véhicules</button>
+      <button id="bikes-button" class="tool" aria-pressed="false">Vélos</button>
+      <button id="alerts-button" class="tool">Perturbations</button>
+      <button id="locate-button" class="tool" aria-label="Arrêts et départs autour de moi" title="Arrêts et départs autour de moi">◎</button>
+    </div>
+    <div id="map-hint" class="map-hint" role="status">Choisissez un réseau ou zoomez pour voir les arrêts.</div>
+    <div class="map-status"><span id="live-status" role="status">Connexion au temps réel…</span><span id="clock"></span></div>
+    <section id="details" class="details" hidden aria-label="Détails de la sélection"><button id="close-details" class="close" aria-label="Fermer les détails">×</button><div id="details-body"></div></section>
+  </main>
+  <dialog id="coverage"><div class="dialog-header"><div><p class="eyebrow">TRANSPARENCE DES DONNÉES</p><h2>Ce que couvre Traverse</h2></div><button id="close-coverage" class="close" aria-label="Fermer">×</button></div><div id="coverage-body"></div></dialog>
+  <dialog id="community-dialog"><h2>À bord</h2><p id="community-course"></p><label>Affluence <select id="community-level"><option value="">Non renseignée</option><option>Places assises</option><option>Debout</option><option>Complet</option></select></label><p><label><input id="community-gps" type="checkbox"> Partager ma position approximative pendant 15 minutes</label></p><button class="tool" id="community-send">Partager avec les voyageurs</button><button class="tool" id="community-close">Fermer</button><p role="status" id="community-status"></p></dialog>
+  <button hidden id="community-end" style="position:fixed;bottom:2rem;left:1rem;z-index:1500" class="tool">Arrêter mon partage</button>
+  <div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>
