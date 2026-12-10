@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: traverse-api
+    runtime: docker
+    plan: starter
+    region: frankfurt
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    disk:
+      name: traverse-data
+      mountPath: /var/data
+      sizeGB: 2
+    envVars:
+      - key: TRAVERSE_DB
+        value: /var/data/region.sqlite
+      - key: TRAVERSE_ALIASES
+        value: /var/data/aliases.json
+      - key: TRAVERSE_ORIGIN
+        value: https://traverse-naq.netlify.app

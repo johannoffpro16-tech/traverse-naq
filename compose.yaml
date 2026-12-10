@@ -1,0 +1,18 @@
+services:
+  traverse:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      TRAVERSE_OTP_URL: http://otp:8080/otp/gtfs/v1
+
+  otp:
+    image: docker.io/opentripplanner/opentripplanner:2.7.0
+    profiles: [routing]
+    command: ["--load", "--serve"]
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xmx3g -Duser.timezone=Europe/Paris"
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./otp-data:/var/opentripplanner

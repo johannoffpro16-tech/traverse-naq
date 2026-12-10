@@ -1,0 +1,13 @@
+.netlify/
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.py[cod]
+data/region.sqlite
+data/runtime.sqlite
+data/aliases.json
+otp-data/
+*.log
+*.swp

@@ -1,0 +1,11 @@
+.git
+.netlify
+.venv
+__pycache__
+*.py[cod]
+*.log
+*.swp
+.env
+data/
+otp-data/
+tests/
