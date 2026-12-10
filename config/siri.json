@@ -1,0 +1,24 @@
+{
+  "endpoint":"https://api.okina.fr/gateway/nam/realtime/anshar/ws/services/",
+  "source_page":"https://www.pigma.org/public/opendata/nouvelle_aquitaine_mobilites/offres_de_transport_nouvelle_aquitaine_mobilites.html",
+  "documentation":"https://api.okina.fr/catalog/api/05171303-40dc-457d-9713-0340dc257d63/doc?page=077a05d3-6429-4944-ba05-d36429e94413",
+  "networks":{
+    "CA_GRAND_ANGOULEME":["CA_GRAND_ANGOULEME:Operator:1"],
+    "CA_LA_ROCHELLE":["CA_LA_ROCHELLE:Operator:YELOLaRochelle"],
+    "CA_DU_NIORTAIS":["CA_DU_NIORTAIS:Operator:TAN"],
+    "CA_PAYS_BASQUE":["CA_PAYS_BASQUE:Operator:TXIKTXAK"],
+    "GRAND_POITIERS":["GRAND_POITIERS:Operator:1","GRAND_POITIERS:Operator:2"],
+    "CA_PAU_BEARN_PYRENEES":["CA_PAU_BEARN_PYRENEES:Operator:IDE_PlEsp1"],
+    "CA_ROCHEFORT_OCEAN":["CA_ROCHEFORT_OCEAN:Operator:RBUS"],
+    "CA_TULLE":["CA_TULLE:Operator:TUT"],
+    "CA_DU_LIBOURNAIS":["CA_DU_LIBOURNAIS:Operator:Calibus (Libourne)"],
+    "CA_VAL_DE_GARONNE":["CA_VAL_DE_GARONNE:Operator:1"],
+    "CA_LIMOGES_METROPOLE":["CA_LIMOGES_METROPOLE:Operator:STCLM"],
+    "CA_GRAND_CHATELLERAULT":["CA_GRAND_CHATELLERAULT:Operator:TAC"],
+    "CA_BOCAGE_BRESSUIRAIS":["CA_BOCAGE_BRESSUIRAIS:Operator:Trema"],
+    "CC_SUD_GIRONDE":["CC_SUD_GIRONDE:Operator:SGM"],
+    "DORDOGNE":["DORDOGNE:Operator:24"],
+    "COBAS":["COBAS:Operator:BAIA"],
+    "CA_DU_MARSAN":["CA_DU_MARSAN:Operator:M2M"]
+  }
+}

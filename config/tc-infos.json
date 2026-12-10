@@ -1,0 +1,40 @@
+{
+  "networks": {
+    "BORDEAUX_METROPOLE:Operator:TBM": {
+      "page_id": 44,
+      "vehicle_id_matches_fleet_number": true,
+      "pages_by_mode": {
+        "0": {"path": "parc-trams-metros", "vehicle_type": "Tramway"},
+        "3": {"path": "parc-bus-cars", "vehicle_type": "Bus / car"}
+      }
+    },
+    "CA_GRAND_ANGOULEME:Operator:1": {"page_id": 448},
+    "GRAND_POITIERS:Operator:1": {"page_id": 122},
+    "CA_GRAND_CHATELLERAULT:Operator:TAC": {"page_id": 184},
+    "CA_LA_ROCHELLE:Operator:YELOLaRochelle": {"page_id": 83},
+    "CA_DU_NIORTAIS:Operator:TAN": {"page_id": 181},
+    "CA_PAYS_BASQUE:Operator:TXIKTXAK": {"page_id": 1269},
+    "CA_PAU_BEARN_PYRENEES:Operator:IDE_PlEsp1": {"page_id": 296},
+    "CA_ROCHEFORT_OCEAN:Operator:RBUS": {"page_id": 218},
+    "CA_TULLE:Operator:TUT": {"page_id": 770},
+    "CA_DU_LIBOURNAIS:Operator:Calibus (Libourne)": {"page_id": 634},
+    "CA_VAL_DE_GARONNE:Operator:1": {"page_id": 655},
+    "CA_LIMOGES_METROPOLE:Operator:STCLM": {"page_id": 29},
+    "CA_BOCAGE_BRESSUIRAIS:Operator:Trema": {"page_id": 536},
+    "CA_DU_MARSAN:Operator:M2M": {"page_id": 1553},
+    "CC_SUD_GIRONDE:Operator:SGM": {"page_id": 1505},
+    "COBAS:Operator:BAIA": {"page_id": 79},
+    "CHARENTE:Operator:16": {"page_id": 809},
+    "CHARENTE_MARITIME:Operator:17": {"page_id": 803},
+    "CORREZE:Operator:19": {"page_id": 926},
+    "CREUSE:Operator:23": {"page_id": 934},
+    "DORDOGNE:Operator:24": {"page_id": 936},
+    "GIRONDE:Operator:33": {"page_id": 937},
+    "LANDES:Operator:8": {"page_id": 938},
+    "LOT_ET_GARONNE:Operator:47": {"page_id": 940},
+    "PYRENEES_ATLANTIQUES:Operator:64": {"page_id": 941},
+    "DEUX_SEVRES:Operator:79": {"page_id": 801},
+    "VIENNE:Operator:86": {"page_id": 802},
+    "HAUTE_VIENNE:Operator:87": {"page_id": 808}
+  }
+}

@@ -1,0 +1,12 @@
+[
+  {"id":"bordeaux","name":"Le Vélo · Bordeaux","network_id":"BORDEAUX_METROPOLE:Operator:TBM","discovery_url":"https://bdx.mecatran.com/utw/ws/gbfs/bordeaux/v3/gbfs.json?apiKey=opendata-bordeaux-metropole-flux-gtfs-rt"},
+  {"id":"angouleme","name":"Vélos · Grand Angoulême","network_id":"CA_GRAND_ANGOULEME:Operator:1","discovery_url":"https://gbfs.partners.fifteen.eu/gbfs/angouleme/gbfs.json"},
+  {"id":"cognac","name":"Vélo Modalis · Cognac","network_id":"CA_GRAND_COGNAC:Operator:1","discovery_url":"https://gbfs.partners.fifteen.eu/gbfs/velo-modalis/gbfs.json"},
+  {"id":"royan","name":"Vélos · Royan","network_id":"CA_ROYAN_ATLANTIQUE:Operator:TDRA","discovery_url":"https://gbfs.partners.fifteen.eu/gbfs/modalis-royan/gbfs.json"},
+  {"id":"saintes","name":"Vélos · Saintes","network_id":"CA_SAINTES:Operator:RDSAINTES","discovery_url":"https://gbfs.partners.fifteen.eu/gbfs/saintes/gbfs.json"},
+  {"id":"brive","name":"Vélibéo · Brive","network_id":"CA_BASSIN_DE_BRIVE:Operator:1","discovery_url":"https://api.gbfs.ecovelo.mobi/velibeo/gbfs.json"},
+  {"id":"perigueux","name":"Périvélo · Périgueux","network_id":"CA_GRAND_PERIGUEUX:Operator:1","discovery_url":"https://api.gbfs.ecovelo.mobi/perivelo/gbfs.json"},
+  {"id":"libourne","name":"Calivélo · Libourne","network_id":"CA_DU_LIBOURNAIS:Operator:Calibus (Libourne)","discovery_url":"https://api.gbfs.ecovelo.mobi/calivelo/gbfs.json"},
+  {"id":"niort","name":"Tanlib vélos · Niort","network_id":"CA_DU_NIORTAIS:Operator:TAN","discovery_url":"https://api.gbfs.ecovelo.mobi/tanlib/gbfs.json"},
+  {"id":"pau","name":"IDEcycle · Pau","network_id":"CA_PAU_BEARN_PYRENEES:Operator:IDE_PlEsp1","discovery_url":"https://api.okina.fr/gateway/nam/gbfs/gbfs/v2/IDEcycle/gbfs"}
+]

@@ -1,0 +1,73 @@
+[
+  {
+    "id": "tbm",
+    "name": "TBM · Bordeaux Métropole",
+    "network_id": "BORDEAUX_METROPOLE:Operator:TBM",
+    "vehicle_label_is_destination": true,
+    "vehicles_url": "https://www.data.gouv.fr/api/1/datasets/r/df0af5aa-7f1d-43b3-aa90-39469f8cc65e",
+    "alerts_url": "https://www.data.gouv.fr/api/1/datasets/r/a635ff4f-7515-4e4c-a755-7523bbdbe7c9",
+    "route_prefix": "BORDEAUX_METROPOLE:Line:",
+    "source_page": "https://transport.data.gouv.fr/datasets/offres-de-services-bus-tram-et-scolaire-au-format-gtfs-netex-gtfs-rt-siri-lite",
+    "trip_prefix": "BORDEAUX_METROPOLE:VehicleJourney:",
+    "static_url": "https://www.data.gouv.fr/api/1/datasets/r/10b87ffe-e6bb-494d-93df-bb6019e223d9",
+    "trip_updates_url": "https://www.data.gouv.fr/api/1/datasets/r/bd01907f-4756-43f4-8eb3-6a9650d6e4b5",
+    "stable_trip_key": "tbm_course"
+  },
+  {
+    "id": "mobius",
+    "name": "Réseau urbain Möbius",
+    "network_id": "CA_GRAND_ANGOULEME:Operator:1",
+    "route_prefix": "CA_GRAND_ANGOULEME:Line:",
+    "source_page": "https://transport.data.gouv.fr/datasets/horaires-theoriques-et-temps-reel-reseau-mobius",
+    "trip_prefix": "CA_GRAND_ANGOULEME:VehicleJourney:",
+    "static_url": "https://www.data.gouv.fr/api/1/datasets/r/021fd4a3-ba9a-4d78-aa65-71d4d289f389",
+    "trip_updates_url": "https://proxy.transport.data.gouv.fr/resource/mobius-angouleme"
+  },
+  {
+    "id": "vitalis",
+    "name": "Réseau urbain Vitalis",
+    "network_id": "GRAND_POITIERS:Operator:1",
+    "route_prefix": "GRAND_POITIERS:Line:",
+    "source_page": "https://transport.data.gouv.fr/datasets/mobilite-offre-de-transport-du-reseau-bus-gtfs-gtfs-rt",
+    "trip_prefix": "GRAND_POITIERS:VehicleJourney:",
+    "static_url": "https://www.data.gouv.fr/api/1/datasets/r/82146378-f019-4048-aa16-7328081b0369",
+    "trip_updates_url": "https://www.data.gouv.fr/api/1/datasets/r/bc0b47d2-38fa-461c-8916-18e05779370a",
+    "network_ids": [
+      "GRAND_POITIERS:Operator:1",
+      "GRAND_POITIERS:Operator:2"
+    ]
+  },
+  {
+    "id": "tac",
+    "name": "Réseau urbain TAC",
+    "network_id": "CA_GRAND_CHATELLERAULT:Operator:TAC",
+    "route_prefix": "CA_GRAND_CHATELLERAULT:Line:",
+    "source_page": "https://transport.data.gouv.fr/datasets/donnees-tac-reseau-de-transport-de-grand-chatellerault-2025",
+    "trip_prefix": "CA_GRAND_CHATELLERAULT:VehicleJourney:",
+    "static_url": "https://www.data.gouv.fr/api/1/datasets/r/1711bfbe-1b9d-4a10-85d9-dcf604213f66",
+    "trip_updates_url": "https://www.data.gouv.fr/api/1/datasets/r/07a7288d-e549-47d0-af02-425f874a2fdf"
+  },
+  {
+    "id": "txiktxak",
+    "name": "Réseau interurbain TXIK TXAK",
+    "network_id": "CA_PAYS_BASQUE:Operator:TXIKTXAK",
+    "route_prefix": "CA_PAYS_BASQUE:Line:",
+    "source_page": "https://transport.data.gouv.fr/datasets/offre-transport-du-reseau-txik-txak",
+    "trip_prefix": "CA_PAYS_BASQUE:VehicleJourney:",
+    "static_url": "https://www.data.gouv.fr/api/1/datasets/r/a6c39f5b-9e05-4dc6-be13-f2620ff73216",
+    "trip_updates_url": "https://www.data.gouv.fr/api/1/datasets/r/a228fac6-b0ab-44f5-b2e8-a6e47b9c1b98",
+    "alerts_url": "https://www.data.gouv.fr/api/1/datasets/r/29c3470e-5846-42d2-a9d6-e1168287143e"
+  },
+  {
+    "id": "sncf",
+    "name": "SNCF Voyageurs",
+    "network_id": "SNCF:Rail",
+    "trip_prefix": "",
+    "route_prefix": "",
+    "source_page": "https://transport.data.gouv.fr/datasets/horaires-sncf",
+    "trip_updates_url": "https://proxy.transport.data.gouv.fr/resource/sncf-gtfs-rt-trip-updates",
+    "alerts_url": "https://proxy.transport.data.gouv.fr/resource/sncf-gtfs-rt-service-alerts",
+    "et_url": "https://proxy.transport.data.gouv.fr/resource/sncf-siri-lite-estimated-timetable",
+    "sx_url": "https://proxy.transport.data.gouv.fr/resource/sncf-siri-lite-situation-exchange"
+  }
+]
