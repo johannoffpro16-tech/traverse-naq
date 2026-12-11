@@ -1,1 +1,5 @@
 /regional-data/agen  https://api.pysae.com/api/v4/groups/agen/gtfs-rt  200
+/regional-data/calibus  https://api.pysae.com/api/v4/groups/calibus/gtfs-rt  200
+/regional-data/tanlib  https://api.pysae.com/api/v4/groups/tanlib/gtfs-rt  200
+/regional-data/correze  https://api.pysae.com/api/v4/groups/transdev-lignes-regulieres-correze/gtfs-rt  200
+/regional-data/deux-sevres  https://api.pysae.com/api/v4/groups/deux-sevres/gtfs-rt  200
