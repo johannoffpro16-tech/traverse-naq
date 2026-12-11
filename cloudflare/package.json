@@ -1,0 +1,17 @@
+{
+  "name": "traverse-api-free",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "preview": "wrangler dev --local",
+    "deploy": "wrangler deploy"
+  },
+  "dependencies": {
+    "fast-xml-parser": "^5.0.0",
+    "gtfs-realtime-bindings": "^2.0.0",
+    "protobufjs": "^8.8.1"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}
