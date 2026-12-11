@@ -42,6 +42,7 @@ function resultRow(title,subtitle,tile,action,tileColor) {
   const text=node('span','text');text.append(node('strong','',title),node('span','sub',subtitle));b.append(icon,text,node('span','arrow','›'));b.addEventListener('click',action);return b;
 }
 function lineBadge(r) {const b=node('button','line-badge',r.name || r.line);b.style.background=color(r.color);b.style.color=foreground(r.color);b.title=r.description || r.name || r.line;b.addEventListener('click',()=>showRoute(r.id || r.route));return b;}
+function positionOnly(id) { return regionalFeeds.find(feed => feed.network === id && id.startsWith('live:')); }
 function currentNetwork(){return state.networks.find(n=>n.id===state.network);}
 function bearingLabel(value) {
   if(value===null || value===undefined || !Number.isFinite(Number(value)))return 'Direction non fournie';
@@ -55,9 +56,10 @@ function setTab(tab) {
 }
 async function chooseNetwork(id,fly=true) {
   state.network=id;state.route='';state.stop=null;state.query='';$('search').value='';state.selection++;$('network').value=id;trackLayer.clearLayers();selectionLayer.clearLayers();journeyLayer.clearLayers();$('details').hidden=true;
-  const n=currentNetwork();$('location-label').textContent=n?.name || 'Nouvelle-Aquitaine';
-  state.routes=[];if(fly){if(n && n.south!==null)map.fitBounds([[n.south,n.west],[n.north,n.east]],{padding:[35,35],maxZoom:13});else map.fitBounds(regionBounds);}
+  const n=currentNetwork(), extra=positionOnly(id);$('location-label').textContent=extra?.name || n?.name || 'Nouvelle-Aquitaine';
+  state.routes=[];if(fly){if(extra)map.fitBounds(extra.bounds,{padding:[35,35],maxZoom:13});else if(n && n.south!==null)map.fitBounds([[n.south,n.west],[n.north,n.east]],{padding:[35,35],maxZoom:13});else map.fitBounds(regionBounds);}
   renderNetworkMarkers();renderLive();
+  if(extra){renderResults();loadStops();loadLive();if(state.bikes)loadBikes();return;}
   const selected=id;
   try {const data=await api('/api/routes',{network:id});if(state.network!==selected)return;state.routes=data.items;renderResults();} catch(e) {empty(e.message);}
   loadStops();loadLive();if(state.bikes)loadBikes();
@@ -76,6 +78,12 @@ async function renderResults() {
     heading('Vos arrêts favoris',favorites.length);$('results').replaceChildren();
     if(!favorites.length)return empty('Enregistrez un arrêt depuis sa fiche pour le retrouver ici.');
     for(const s of favorites)if(s && typeof s.id==='string' && typeof s.name==='string')$('results').append(resultRow(s.name,'Arrêt enregistré','☆',()=>showStop(s.id)));
+    return;
+  }
+  const extra=positionOnly(state.network);
+  if(extra){
+    $('list-title').textContent='Positions des véhicules';$('list-count').textContent='';
+    empty('Le flux de '+extra.name+' alimente la carte. Les arrêts et horaires de ce réseau ne sont pas importés dans le catalogue.');
     return;
   }
   if(state.tab==='stops' || (state.query.length>=2 && !state.network)) {
@@ -105,6 +113,7 @@ function modeName(mode){return ({0:'Tramway',1:'Métro',2:'Train',3:'Bus / car',
 function modeIcon(mode){return ({0:'T',2:'TER',3:'↗',4:'≈'})[mode] || '↗';}
 async function loadStops() {
   const serial=++stopsSerial;stopLayer.clearLayers();renderNetworkMarkers();
+  if(positionOnly(state.network)){$('map-hint').textContent='Cliquez sur un véhicule pour voir son dernier relevé.';return;}
   if(map.getZoom()<11 && !state.route){$('map-hint').textContent='Choisissez un réseau ou zoomez pour voir les arrêts.';return;}
   try {const b=map.getBounds();const data=await api('/api/stops',{network:state.network,route:state.route,bbox:[b.getWest(),b.getSouth(),b.getEast(),b.getNorth()].join(','),limit:900});if(serial!==stopsSerial)return;
     for(const s of data.items)L.circleMarker([s.lat,s.lon],{radius:4,color:'#42684d',weight:1.5,fillColor:'#ffffff',fillOpacity:1}).bindTooltip(node('span','',s.name)).on('click',()=>showStop(s.id,false)).addTo(stopLayer);
@@ -127,7 +136,7 @@ async function showRoute(id) {
 function showDetails(message){$('details').hidden=false;$('details-body').replaceChildren(node('p','',message));$('details').scrollTop=0;}
 function showVehicle(vehicle) {
   const serial=++state.selection;state.stop=null;showDetails('');
-  const box=$('details-body'),network=state.networks.find(n=>n.id===vehicle.network)?.name || vehicle.network || 'Réseau non identifié';
+  const box=$('details-body'),network=state.networks.find(n=>n.id===vehicle.network)?.name || vehicle.network_name || vehicle.network || 'Réseau non identifié';
   box.append(node('p','label',vehicle.delayed?'DERNIÈRE POSITION CONNUE':'VÉHICULE EN TEMPS RÉEL'),node('h2','',vehicle.line && vehicle.line!=='?'?'Ligne '+vehicle.line:'Véhicule'));
   const facts=node('dl','vehicle-facts');
   const addFact=(label,value)=>{const row=node('div','vehicle-fact'),term=node('dt','',label),detail=node('dd','',value);row.append(term,detail);facts.append(row);};
@@ -141,6 +150,7 @@ function showVehicle(vehicle) {
   if(vehicle.speed!==null && vehicle.speed!==undefined && Number.isFinite(Number(vehicle.speed)))addFact('Vitesse estimée',fmt.format(Math.round(Number(vehicle.speed)*3.6))+' km/h');
   addFact('Position',Number(vehicle.lat).toFixed(5)+' · '+Number(vehicle.lon).toFixed(5));
   box.append(facts,node('p','muted','Informations issues des flux du réseau et, lorsque la course correspond exactement, des horaires GTFS importés. Les caractéristiques comme le constructeur, le modèle ou l’historique ne sont affichées que si une source autorisée les fournit.'));
+  if(positionOnly(vehicle.network))return;
   const tcPanel=node('section','tcinfos-panel'),tcTitle=node('h3','','Fiche matériel'),tcStatus=node('p','muted','Recherche de la fiche TC-Infos…');tcPanel.append(tcTitle,tcStatus);box.append(tcPanel);
   api('/api/vehicle-info',{network:vehicle.network,label:vehicle.vehicle_label || '',vehicle:vehicle.id || '',registration:vehicle.registration || '',mode:vehicle.mode ?? ''}).then(data=>{
     if(serial!==state.selection)return;
@@ -282,6 +292,34 @@ function vehicleKey(vehicle) {
   return vehicle.id;
 }
 
+function readRegionalPositions(view) {
+  const bounds = map.getBounds();
+  const feeds = regionalFeeds.filter(feed => view.network ? feed.network === view.network : bounds.intersects(feed.bounds));
+  const visible = new Set(feeds.map(feed => feed.id));
+  for (const id of view.regional.keys()) if (!visible.has(id)) view.regional.delete(id);
+  for (const feed of feeds) {
+    const request = readRegionalFeed(feed);
+    const previous = view.regional.get(feed.id);
+    if (previous?.request === request) continue;
+    const record = {request, vehicles: previous?.vehicles || [], status: 'loading'};
+    view.regional.set(feed.id, record);
+    const current = () => liveView === view && view.regional.get(feed.id) === record;
+    request.then(rows => {
+      if (!current()) return;
+      record.vehicles = rows.map(v => {
+        const route = localRouteForPosition(v, state.routes);
+        return {...v, route: route?.id || null, color: route?.color || v.color};
+      }).filter(v => !view.route || v.route === view.route);
+      record.status = 'ok';
+      renderLive();
+    }, () => {
+      if (!current()) return;
+      record.status = 'error';
+      renderLive();
+    });
+  }
+}
+
 function renderLive() {
   const view = liveView;
   if (!state.live || !view || view.network !== state.network || view.route !== state.route) {
@@ -289,7 +327,8 @@ function renderLive() {
     return;
   }
   const vehicles = new Map();
-  for (const candidate of [...view.primary, ...view.metro]) {
+  const regional = [...view.regional.values()];
+  for (const candidate of [...view.primary, ...view.metro, ...regional.flatMap(s => s.vehicles)]) {
     const key = vehicleKey(candidate);
     const previous = vehicles.get(key);
     if (!previous || candidate.timestamp > previous.timestamp) vehicles.set(key, candidate);
@@ -314,8 +353,10 @@ function renderLive() {
   const counts = [];
   if (total > delayed) counts.push((total - delayed) + ' en direct');
   if (delayed) counts.push(delayed + ' en différé (2 à 15 min)');
-  if (!total && view.message) counts.push(view.message);
-  if (view.interrupted) counts.push('Actualisation partielle · nouvel essai automatique');
+  if (!total && regional.length && view.network && regional.some(s => s.status === 'ok')) counts.push('Flux reçu · aucune position récente pour cette sélection');
+  else if (!total && positionOnly(view.network)) counts.push(regional.some(s => s.status === 'error') ? 'Flux de positions indisponible' : 'Connexion au flux de positions…');
+  else if (!total && view.message) counts.push(view.message);
+  if (view.interrupted || regional.some(s => s.status === 'error')) counts.push('Actualisation partielle · nouvel essai automatique');
   $('live-status').textContent = counts.join(' · ') || 'Actualisation des positions…';
 }
 
@@ -328,10 +369,12 @@ async function loadLive() {
   }
   const {network, route} = state;
   if (!liveView || liveView.network !== network || liveView.route !== route) {
-    liveView = {network, route, primary: [], metro: [], message: '', loading: false};
+    liveView = {network, route, primary: [], metro: [], regional: new Map(), message: '', loading: false};
     renderLive();
   }
   const view = liveView;
+  readRegionalPositions(view);
+  if (positionOnly(network)) { renderLive(); return; }
   if (view.loading) return;
   view.loading = true;
   view.interrupted = false;
@@ -363,7 +406,7 @@ async function loadLive() {
 }
 
 async function loadBikes() {
-  const serial=++bikesSerial;bikeLayer.clearLayers();if(!state.bikes)return;
+  const serial=++bikesSerial;bikeLayer.clearLayers();if(!state.bikes || positionOnly(state.network))return;
   try {const d=await api('/api/bikes',{network:state.network});if(serial!==bikesSerial || !state.bikes)return;
     state.bikeSources=d.sources;
     for(const s of d.stations){const m=L.marker([s.lat,s.lon],{icon:L.divIcon({className:'bike-pin',html:String(s.bikes ?? '?'),iconSize:[27,27]}),title:s.name});m.on('click',()=>{state.selection++;state.stop=null;showDetails('');const box=$('details-body');box.append(node('p','label',s.system),node('h2','',s.name));const numbers=node('div','bike-numbers');for(const [v,label] of [[s.bikes,'vélos disponibles'],[s.docks,'places libres']]){const n=node('div','');n.append(node('strong','',v===null?'?':String(v)),node('span','',label));numbers.append(n);}box.append(numbers,node('p','',s.available?'Station en service · état relevé à '+hour(s.timestamp*1000):'Station indisponible ou données trop anciennes.'));});m.addTo(bikeLayer);}
@@ -372,6 +415,7 @@ async function loadBikes() {
 }
 async function showAlerts() {
   const serial=++state.selection;state.stop=null;showDetails('Chargement des perturbations…');
+  if(positionOnly(state.network)){showDetails('Aucun flux de perturbations connecté pour ce réseau.');return;}
   try {const d=await api('/api/alerts',{network:state.network});if(serial!==state.selection)return;const box=$('details-body');box.replaceChildren(node('p','label','INFORMATION TRAFIC'),node('h2','','Perturbations'));
     if(d.status!=='ok')box.append(node('p','warning',d.message || 'Couverture partielle ou flux indisponible.'));
     if(!d.items.length)box.append(node('p','',d.status==='ok'?'Aucune alerte active publiée par les flux connectés.':'Les perturbations de ce réseau ne peuvent pas être confirmées.'));
@@ -382,8 +426,16 @@ async function showAlerts() {
 function showCoverage() {
   const box=$('coverage-body');box.replaceChildren(node('p','','La carte liste les réseaux présents dans l’agrégat de Nouvelle-Aquitaine Mobilités. Les itinéraires adresse-à-adresse sont calculés séparément par Transitous/MOTIS : leur couverture dépend des flux intégrés à ce service.'));
   box.append(node('p','','Le temps réel propre à Traverse est superposé seulement lorsque les courses et arrêts Transitous peuvent être reliés sans ambiguïté aux données GTFS importées. Cela complète l’affichage du trajet ; les horaires théoriques fournis par Transitous restent la base du calcul.'));
+  const extraList=node('ul','');
+  for(const feed of regionalFeeds){
+    const row=node('li',''), link=node('a','',feed.producer+' · '+(feed.licence==='lov2'?'Licence Ouverte 2.0':'ODbL')), focus=node('button','text-button',feed.name);
+    link.href=feed.source;link.target='_blank';link.rel='noopener noreferrer';
+    focus.onclick=()=>{$('coverage').close();chooseNetwork(feed.network);};
+    row.append(focus,' · ',link);extraList.append(row);
+  }
+  box.append(node('h3','','Positions publiées par les réseaux'),extraList);
   const table=node('table','coverage-table'),head=node('thead',''),tr=node('tr','');for(const label of ['Réseau','Carte','Horaires','Positions','Trafic','Vélos'])tr.append(node('th','',label));head.append(tr);table.append(head);const tbody=node('tbody','');
-  for(const n of state.networks){const row=node('tr','');for(const [text,cls] of [[n.name,''],['Disponible','yes'],[n.predictions_configured?'Théorique + connecteur temps réel':state.meta.schedules?'Théoriques':'Non installés',state.meta.schedules?'yes':'no'],[n.positions_configured?'Connecté':n.positions_siri?'Sur une ligne':'—',n.positions_configured||n.positions_siri?'yes':'no'],[n.alerts_configured?'Connecteur':'—',n.alerts_configured?'yes':'no'],[n.bikes_configured?'Connecté':'—',n.bikes_configured?'yes':'no']])row.append(node('td',cls,text));tbody.append(row);}table.append(tbody);const wrap=node('div','table-wrap');wrap.append(table);box.append(wrap);
+  for(const n of state.networks){const row=node('tr','');for(const [text,cls] of [[n.name,''],['Disponible','yes'],[n.predictions_configured?'Théorique + connecteur temps réel':state.meta.schedules?'Théoriques':'Non installés',state.meta.schedules?'yes':'no'],[(n.positions_configured || regionalFeeds.some(f=>f.network===n.id))?'Connecté':n.positions_siri?'Sur une ligne':'—',n.positions_configured||n.positions_siri||regionalFeeds.some(f=>f.network===n.id)?'yes':'no'],[n.alerts_configured?'Connecteur':'—',n.alerts_configured?'yes':'no'],[n.bikes_configured?'Connecté':'—',n.bikes_configured?'yes':'no']])row.append(node('td',cls,text));tbody.append(row);}table.append(tbody);const wrap=node('div','table-wrap');wrap.append(table);box.append(wrap);
   box.append(node('p','','Un connecteur n’assure pas une couverture complète : il peut ne recevoir aucune donnée à cette heure, être limité par un quota ou rencontrer une indisponibilité. Les réponses trop anciennes ne sont pas affichées comme actuelles.'));
   box.append(node('p','','Import du '+new Date(state.meta.imported_at).toLocaleString('fr-FR',{timeZone:'Europe/Paris'})+' · données régionales sous ODbL et conditions du producteur.'));
   const a=node('a','','Consulter la source et sa licence');a.href=state.meta.source;a.target='_blank';a.rel='noopener';box.append(a);
@@ -401,13 +453,20 @@ $('close-details').onclick=()=>{state.selection++;state.stop=null;$('details').h
 $('coverage-button').onclick=showCoverage;$('close-coverage').onclick=()=>$('coverage').close();
 $('locate-button').onclick=()=>$('now-open').click();
 document.addEventListener('keydown',e=>{if(e.key==='/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)){e.preventDefault();$('search').focus();}if(e.key==='Escape'){$('details').hidden=true;state.selection++;}});
-map.on('moveend',()=>{clearTimeout(loadStops.timer);loadStops.timer=setTimeout(loadStops,180);renderLive();});
+map.on('moveend',()=>{clearTimeout(loadStops.timer);loadStops.timer=setTimeout(loadStops,180);if(liveView && !liveView.network && state.live)readRegionalPositions(liveView);renderLive();});
 setInterval(()=>{$('clock').textContent=hour(Date.now());if(!document.hidden){loadNetworks();if(state.live)loadLive();if(state.bikes)loadBikes();if(state.stop && refreshDepartures)refreshDepartures();}},30000);
+function addPositionOnlyOptions() {
+  const group=node('optgroup','');group.label='Positions des véhicules uniquement';
+  for(const feed of regionalFeeds.filter(f=>positionOnly(f.network))){
+    const option=node('option','',feed.name);option.value=feed.network;group.append(option);
+  }
+  $('network').append(group);
+}
 let catalogLoading = false;
 async function loadNetworks(){
   if (catalogLoading || state.networks.length) return;
   catalogLoading = true;
-  try{const d=await api('/api/networks');state.networks=d.items;state.meta=d.data;for(const n of d.items){const o=node('option','',n.name);o.value=n.id;$('network').append(o);}$('stats').textContent=fmt.format(d.items.length)+' réseaux · '+fmt.format(d.items.reduce((s,n)=>s+n.routes,0))+' lignes';renderResults();renderNetworkMarkers();loadLive();}catch(e){empty(e.message);$('stats').textContent='Données indisponibles';$('live-status').textContent='Connexion au service requise';}finally{catalogLoading=false;}}
+  try{const d=await api('/api/networks');state.networks=d.items;state.meta=d.data;for(const n of d.items){const o=node('option','',n.name);o.value=n.id;$('network').append(o);}addPositionOnlyOptions();$('stats').textContent=fmt.format(d.items.length)+' réseaux · '+fmt.format(d.items.reduce((s,n)=>s+n.routes,0))+' lignes';renderResults();renderNetworkMarkers();loadLive();}catch(e){empty(e.message);$('stats').textContent='Données indisponibles';$('live-status').textContent='Connexion au service requise';}finally{catalogLoading=false;}}
 loadNetworks();
 window.addEventListener('online',()=>{loadNetworks();loadLive();});
 
