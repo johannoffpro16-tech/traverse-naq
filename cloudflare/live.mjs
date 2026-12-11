@@ -4,10 +4,10 @@ import { nowSeconds, statusOf } from './live-fetch.mjs'
 import { gtfsVehicles, gtfsAlerts, gtfsPredictions } from './live-gtfs.mjs'
 import { siriVehicles, siriAlerts, siriPredictions, siriEnabled, siriReport } from './live-siri.mjs'
 import { vehicleInfo } from './live-fleet.mjs'
+import { cars17Positions } from './cars17.mjs'
 export { UpstreamQuota } from './live-siri.mjs'
 
 const sourceInfo = s => ({id:s.id,name:s.name,network_id:s.network_id,source_page:s.source_page})
-const select = (network,type) => sources.filter(s=>s[type] && (!network || (s.network_ids || [s.network_id]).includes(network)))
 async function lookup(info,load) {
   try {return {...info,status:'ok',...await load()}}
   catch(error) {return {...info,status:statusOf(error)}}
@@ -23,16 +23,19 @@ export async function live(path,q,env) {
   const network=q.get('network') || ''
   const route=q.get('route') || ''
   if(path==='/api/vehicle-info')return vehicleInfo(q)
-  if(path==='/api/realtime-status')return {siri:{},sources:sources.map(s=>({...sourceInfo(s),network_ids:s.network_ids || [s.network_id],departures:!!s.trip_updates_url,vehicles:!!s.vehicles_url,alerts:!!s.alerts_url}))}
-  if(!['/api/live','/api/alerts'].includes(path))return undefined
+  if(!['/api/live','/api/alerts','/api/realtime-status'].includes(path))return undefined
+  const maritime=cars17Positions(env)
+  const feeds=maritime ? [...sources,maritime] : sources
+  if(path==='/api/realtime-status')return {siri:{},sources:feeds.map(s=>({...sourceInfo(s),network_ids:s.network_ids || [s.network_id],departures:!!s.trip_updates_url,vehicles:!!s.vehicles_url,alerts:!!s.alerts_url}))}
+  const selected=feeds.filter(s=>!network || (s.network_ids || [s.network_id]).includes(network))
   const routes=new Map((await getRoutes(env)).map(r=>[r.id,r]))
   const now=nowSeconds()
   if(path==='/api/live'){
-    const reports=select(network,'vehicles_url').map(s=>lookup(sourceInfo(s),()=>gtfsVehicles(s,routes,now,route)))
+    const reports=selected.filter(s=>s.vehicles_url).map(s=>lookup(sourceInfo(s),()=>gtfsVehicles(s,routes,now,route)))
     if(!network || siriEnabled(network))reports.push(lookup({...siriReport,network_id:network},()=>siriVehicles(env,routes,route,now)))
     return collection(await Promise.all(reports),'vehicles')
   }
-  const reports=select(network,'alerts_url').map(s=>lookup(sourceInfo(s),async()=>{
+  const reports=selected.filter(s=>s.alerts_url).map(s=>lookup(sourceInfo(s),async()=>{
     try{return await gtfsAlerts(s,now)}
     catch(error){if(!s.sx_url)throw error;return siriAlerts(env,routes,network,now,s.sx_url)}
   }))

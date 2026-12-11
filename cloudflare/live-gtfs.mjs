@@ -45,10 +45,10 @@ export async function gtfsVehicles(source, routes, now, routeFilter) {
     if (!v?.position) continue
     const lat = num(v.position, 'latitude')
     const lon = num(v.position, 'longitude')
-    const stamp = num(v, 'timestamp') ?? feed.stamp
+    const stamp = num(v, 'timestamp') ?? (source.require_vehicle_timestamp ? null : feed.stamp)
     if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180 || !fresh(stamp, now, 120)) continue
     const rawRoute = v.trip?.routeId
-    const mapped = source.route_map?.[rawRoute] ?? ((source.route_prefix || '') + (rawRoute || ''))
+    const mapped = present(source.route_map,rawRoute) ? source.route_map[rawRoute] : ((source.route_prefix || '') + (rawRoute || ''))
     const candidate = routes.get(mapped)
     const route = candidate?.agency === source.network_id ? candidate : null
     if (routeFilter && routeFilter !== route?.id) continue
@@ -59,7 +59,8 @@ export async function gtfsVehicles(source, routes, now, routeFilter) {
       destination: source.vehicle_label_is_destination ? label : null, registration: text(v.vehicle, 'licensePlate'),
       trip_id: text(v.trip, 'tripId'), stop_id: text(v, 'stopId'), stop_sequence: num(v, 'currentStopSequence'),
       stop_status: ['INCOMING_AT', 'STOPPED_AT', 'IN_TRANSIT_TO'][num(v, 'currentStatus')] ?? null,
-      route: route?.id ?? null, line: route?.name || '?', color: route?.color || '64748B', mode: route?.mode ?? null,
+      route: route?.id ?? null, line: route?.name || (present(source.line_labels,rawRoute) ? source.line_labels[rawRoute] : '?'), color: route?.color || '64748B', mode: route?.mode ?? null,
+      ...(source.position_source && {position_source:source.position_source}),
       lat, lon, timestamp: stamp, bearing: num(v.position, 'bearing'), speed: num(v.position, 'speed'),
     })
   }

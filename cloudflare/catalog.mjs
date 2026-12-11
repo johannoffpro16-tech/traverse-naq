@@ -1,4 +1,5 @@
 import { readAsset, bucket, sha256 } from './assets.mjs';
+import { cars17Agency, cars17Positions } from './cars17.mjs';
 
 function problem(status, message) {
   return Object.assign(new Error(message), { status });
@@ -198,7 +199,7 @@ export async function catalog(path, q, env) {
       return { status: 'ok', data: await required(env, '/gtfs/metadata.json') };
     case '/api/networks': {
       const [items, data] = await Promise.all([required(env, '/gtfs/networks.json'), required(env, '/gtfs/metadata.json')]);
-      return { items, data };
+      return { items: cars17Positions(env) ? items.map(n=>n.id===cars17Agency ? {...n,positions_configured:true} : n) : items, data };
     }
     case '/api/routes': {
       const network = q.get('network');
