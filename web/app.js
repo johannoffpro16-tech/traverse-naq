@@ -385,7 +385,7 @@ $('plan-form').onsubmit = async event => {
       const bike=await api('/api/bike-plan',params);
       if(request!==journeyRequest)return;
       journeyLayer.clearLayers();
-      result.replaceChildren(node('h3','',bike.items.length?'Vélo + transports · OpenTripPlanner':bike.message||'Aucun itinéraire trouvé.'));
+      result.replaceChildren(node('h3','',bike.items.length?('Vélo + transports · '+(bike.provider || 'OpenTripPlanner')):bike.message||'Aucun itinéraire trouvé.'));
       const bikeOptions=node('div','journey-options');if(bike.items.length)result.append(journeySortToolbar(bikeOptions),bikeOptions);
       const rankedBike=bike.items.map((itinerary,index)=>({itinerary,index,metrics:journeyMetrics(itinerary)})).sort((a,b)=>a.metrics.duration-b.metrics.duration||a.metrics.changes-b.metrics.changes||a.metrics.walking-b.metrics.walking);
       for(const {itinerary,index,metrics} of rankedBike){
@@ -397,7 +397,7 @@ $('plan-form').onsubmit = async event => {
         for(const leg of itinerary.legs)card.append(node('p','',hour(leg.startTime)+' → '+hour(leg.endTime)+' · '+({BICYCLE:'Vélo',WALK:'Marche',RAIL:'Train',BUS:'Bus',TRAM:'Tramway',SUBWAY:'Métro'}[leg.mode]||leg.mode)+' '+(leg.route?.shortName||'')+' · '+leg.from.name+' → '+leg.to.name));
         const draw=node('button','secondary journey-map','Voir sur la carte');draw.type='button';draw.onclick=()=>{
           journeyLayer.clearLayers();const bounds=[];
-          for(const leg of itinerary.legs){const points=decodePolyline(leg.legGeometry?.points||'');if(points.length<2)continue;
+          for(const leg of itinerary.legs){const points=decodePolyline(leg.legGeometry?.points||'',Number(leg.legGeometry?.precision)||5);if(points.length<2)continue;
             const stroke=leg.mode==='BICYCLE'?'#08a5d1':leg.mode==='WALK'?'#77828c':color(leg.route?.color||'322475');
             const line=L.polyline(points,{color:stroke,weight:leg.mode==='WALK'?4:6,opacity:.92,dashArray:leg.mode==='WALK'?'7 8':null,lineCap:'round',lineJoin:'round'}).addTo(journeyLayer);
             line.bindTooltip(node('span','',({BICYCLE:'Vélo',WALK:'Marche',RAIL:'Train',BUS:'Bus',TRAM:'Tramway',SUBWAY:'Métro'}[leg.mode]||leg.mode)+(leg.route?.shortName?' · '+leg.route.shortName:'')));
