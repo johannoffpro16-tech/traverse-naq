@@ -35,6 +35,19 @@ const regionBounds=[[42.77,-1.92],[47.18,2.64]];
 let searchSerial=0,stopsSerial=0,bikesSerial=0;
 let refreshDepartures=null;
 const natural=new Intl.Collator('fr',{numeric:true,sensitivity:'base'});
+const charenteMaritimeCars='CHARENTE_MARITIME:Operator:17';
+const charenteMaritimeMap='Cars régionaux de Charente-Maritime';
+// Links from the operator's public passenger directory. Line 150 uses a separate feed.
+const maritimePassengerLines={
+  '142': {path:'r/klittoral_V125:RTE:142'},
+  '150': {path:'r/ocecars_V29:RTE:150'},
+  '154': {path:'r/klittoral_V125:RTE:154'},
+  '1451': {path:'r/klittoral_V125:RTE:1451',title:'Saint-Pierre-d’Oléron – Surgères'}
+};
+function passengerLineRow(number,line){
+  return resultRow('Ligne '+number,charenteMaritimeMap+' · '+line.title+' · Suivi Hubup','↗',
+    ()=>openPartnerMap(charenteMaritimeMap,line.path,'Ligne '+number));
+}
 function empty(message) { $('results').replaceChildren(node('p','empty',message)); }
 function count(n) { $('list-count').textContent=fmt.format(n); }
 function resultRow(title,subtitle,tile,action,tileColor) {
@@ -86,21 +99,25 @@ async function renderResults() {
     let finished=false,available=false;
     const present=()=>{
       if(serial!==searchSerial)return;
-      if(!routes.size && !stations.length && !finished)return;
-      list.replaceChildren();heading('Lignes et arrêts',routes.size+stations.length);
+      const partner=maritimePassengerLines[number];
+      const showPartner=partner?.title && ![...routes.values()].some(r=>r.agency===charenteMaritimeCars);
+      const total=routes.size+stations.length+(showPartner?1:0);
+      if(!total && !finished)return;
+      list.replaceChildren();heading('Lignes et arrêts',total);
+      if(showPartner)list.append(passengerLineRow(number,partner));
       for(const r of routes.values()){
         const network=state.networks.find(n=>n.id===r.agency);
         list.append(resultRow('Ligne '+r.name,[network?.name,r.description].filter(Boolean).join(' · '),modeIcon(r.mode),()=>showRoute(r.id),r.color));
       }
       for(const stop of stations)list.append(resultRow(stop.name,'Arrêt · '+stop.id,'○',()=>showStop(stop.id)));
-      if(!routes.size && !stations.length)empty(available?'Aucun résultat dans les données importées.':'Recherche indisponible. Réessayez dans un instant.');
+      if(!total)empty(available?'Aucun résultat dans les données importées.':'Recherche indisponible. Réessayez dans un instant.');
     };
     const addRoutes=({items})=>{
       available=true;
       for(const r of items)if(String(r.name).toLowerCase()===number)routes.set(r.id,r);
       present();
     };
-    heading('Lignes et arrêts',0);empty('Recherche de la ligne…');
+    heading('Lignes et arrêts',0);empty('Recherche de la ligne…');present();
     const tasks=[api('/api/routes',{q:number}).then(addRoutes),
       ...Object.keys(regionalOffers).map(key=>offerQuery('routes',key,{}).then(addRoutes))];
     if(state.query.length>=2)tasks.push(api('/api/stops',{q:state.query,limit:80}).then(({items})=>{available=true;stations.push(...items);present();}));
@@ -119,9 +136,14 @@ async function renderResults() {
   }
   const q=normalize(state.query);
   if(state.network) {
-    const routes=state.routes.filter(r=>normalize(r.name+' '+r.description).includes(q)).sort((a,b)=>natural.compare(a.name,b.name));heading('Les lignes du réseau',routes.length);$('results').replaceChildren();
+    const query=q.replace(/^ligne\s+(?=\d)/,'');
+    const routes=state.routes.filter(r=>normalize(r.name+' '+r.description).includes(query)).sort((a,b)=>natural.compare(a.name,b.name));
+    const extra=state.network===charenteMaritimeCars?Object.entries(maritimePassengerLines).filter(([number,line])=>
+      line.title && normalize(number+' '+line.title).includes(query) && !state.routes.some(r=>r.name===number)):[];
+    heading('Les lignes du réseau',routes.length+extra.length);$('results').replaceChildren();
     for(const r of routes)$('results').append(resultRow(r.name,r.description || modeName(r.mode),modeIcon(r.mode),()=>showRoute(r.id),r.color));
-    if(!routes.length)empty('Aucune ligne trouvée. Pour chercher un arrêt, ouvrez l’onglet Arrêts.');
+    for(const [number,line] of extra)$('results').append(passengerLineRow(number,line));
+    if(!routes.length && !extra.length)empty('Aucune ligne trouvée. Pour chercher un arrêt, ouvrez l’onglet Arrêts.');
   } else {
     const networks=state.networks.filter(n=>networkMatches(n,q));heading('Explorer la région',networks.length);$('results').replaceChildren();
     for(const n of networks)$('results').append(resultRow(n.name,n.routes+(n.routes===1?' ligne · ':' lignes · ')+fmt.format(n.stops)+' arrêts',modeIcon(n.modes?.length===1?n.modes[0]:3),()=>chooseNetwork(n.id)));
@@ -424,7 +446,7 @@ async function loadLive() {
     state.liveSources = data.sources;
     view.interrupted ||= failed.size > 0;
     view.message = data.sources?.some(s => s.status === 'select_line') ? 'Sélectionnez une ligne pour les positions SIRI' :
-      data.status === 'not_configured' && hubupRoute(state.routes.find(r=>r.id===route)) ? 'Suivi GPS sur Hubup · ouvrir depuis la fiche de la ligne' :
+      data.status === 'not_configured' && network===charenteMaritimeCars ? 'Positions sur la carte Hubup · accès depuis la liste des lignes' :
       data.status === 'not_configured' ? 'Positions non connectées pour ce réseau' : 'Aucune position récente reçue';
     renderLive();
   });
@@ -461,8 +483,10 @@ async function showAlerts() {
   }catch(e){if(serial===state.selection)showDetails(e.message);}
 }
 function hubupRoute(route){
-  if(route?.agency==='CHARENTE_MARITIME:Operator:17' && route.name==='154')
-    return {network:'Cars régionaux de Charente-Maritime',path:'r/klittoral_V125:RTE:154'};
+  if(route?.agency===charenteMaritimeCars){
+    const line=maritimePassengerLines[route.name];
+    if(line)return {network:charenteMaritimeMap,path:line.path};
+  }
   return null;
 }
 function openPartnerMap(name,path='routes',title=name){
