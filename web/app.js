@@ -124,10 +124,11 @@ function showDetails(message){$('details').hidden=false;$('details-body').replac
 function showVehicle(vehicle) {
   const serial=++state.selection;state.stop=null;showDetails('');
   const box=$('details-body'),network=state.networks.find(n=>n.id===vehicle.network)?.name || vehicle.network || 'Réseau non identifié';
-  box.append(node('p','label','VÉHICULE EN TEMPS RÉEL'),node('h2','',vehicle.line && vehicle.line!=='?'?'Ligne '+vehicle.line:'Véhicule'));
+  box.append(node('p','label',vehicle.delayed?'DERNIÈRE POSITION CONNUE':'VÉHICULE EN TEMPS RÉEL'),node('h2','',vehicle.line && vehicle.line!=='?'?'Ligne '+vehicle.line:'Véhicule'));
   const facts=node('dl','vehicle-facts');
   const addFact=(label,value)=>{const row=node('div','vehicle-fact'),term=node('dt','',label),detail=node('dd','',value);row.append(term,detail);facts.append(row);};
   addFact('Réseau',network);
+  if(vehicle.position_source)addFact('Source de la position',vehicle.position_source);
   if(vehicle.vehicle_label)addFact('Libellé véhicule',vehicle.vehicle_label);
   if(vehicle.destination)addFact('Destination annoncée',vehicle.destination);
   if(vehicle.stop_name){const status=({STOPPED_AT:'À l’arrêt',IN_TRANSIT_TO:'En route vers',INCOMING_AT:'À l’approche de'})[vehicle.stop_status] || 'Arrêt signalé';addFact(status,vehicle.stop_name);}
@@ -212,26 +213,95 @@ function renderDepartures(times,list) {
   refreshPassengers();
   if(times.items.length)list.append(node('p','source-note','Dernière consultation : '+hour(Date.now())+' · actualisation automatique'));
 }
+const tbmNetwork = 'BORDEAUX_METROPOLE:Operator:TBM';
+const metroSource = 'SAEIV · Bordeaux Métropole';
+const metroCache = new Map();
+
+async function metroRows(dataset, fields, ttl) {
+  const cached = metroCache.get(dataset);
+  if (cached && Date.now() < cached.until) return cached.request;
+  const url = new URL('https://opendata.bordeaux-metropole.fr/api/explore/v2.1/catalog/datasets/' + dataset + '/exports/json');
+  url.searchParams.set('select', fields);
+  const request = fetch(url, {signal: AbortSignal.timeout(8000)}).then(async response => {
+    if (!response.ok) throw Error('Source métropolitaine indisponible');
+    const data = await response.json();
+    if (!Array.isArray(data)) throw Error('Réponse SAEIV inattendue');
+    return data;
+  });
+  metroCache.set(dataset, {request, until: Date.now() + ttl});
+  return request;
+}
+
+async function metroPositions(routeFilter, routes) {
+  const [positions, lines] = await Promise.all([
+    metroRows('sv_vehic_p', 'gid,localise,geo_point_2d,mdate,vehicule,rs_sv_ligne_a,terminus,vitesse', 30000),
+    metroRows('sv_ligne_a', 'bm_gid,bm_ident,bm_libelle', 3600000).catch(() => [])
+  ]);
+  const lineByGid = new Map(lines.map(line => [line.bm_gid, line]));
+  const routeById = new Map(routes.filter(r => r.agency === tbmNetwork).map(r => [r.id, r]));
+  const now = Date.now() / 1000;
+  const vehicles = [];
+  let expired = 0;
+  for (const row of positions) {
+    const {lat, lon} = row.geo_point_2d || {};
+    if (Number(row.localise) !== 1 || !Number.isInteger(row.gid) ||
+        !Number.isFinite(lat) || Math.abs(lat) > 90 || !Number.isFinite(lon) || Math.abs(lon) > 180) continue;
+    const line = lineByGid.get(row.rs_sv_ligne_a);
+    const routeId = line?.bm_ident != null ? 'BORDEAUX_METROPOLE:Line:' + line.bm_ident : null;
+    if (routeFilter && routeId !== routeFilter) continue;
+    const timestamp = Date.parse(row.mdate) / 1000;
+    const age = now - timestamp;
+    if (!Number.isFinite(age) || age < -60) continue;
+    if (age > 900) { expired++; continue; }
+    const route = routeById.get(routeId);
+    vehicles.push({
+      id: 'tbm:ineo-bus:' + row.gid, network: tbmNetwork, vehicle_label: String(row.gid),
+      line: route?.name || line?.bm_libelle || '?', route: routeId, color: route?.color,
+      mode: route?.mode ?? (row.vehicule?.startsWith('TRAM') ? 0 : row.vehicule === 'BUS' ? 3 : null),
+      lat, lon, timestamp, destination: row.terminus,
+      speed: Number.isFinite(row.vitesse) && row.vitesse >= 0 ? row.vitesse / 3.6 : null,
+      bearing: null, delayed: age > 120, position_source: metroSource
+    });
+  }
+  return {vehicles, expired};
+}
+
 async function loadLive() {
   const serial=++liveSerial;vehicleLayer.clearLayers();
   if(!state.live){$('live-status').textContent='Positions des véhicules masquées';return;}
   // Les anciennes requêtes peuvent se terminer, mais ne peuvent pas repeindre une nouvelle sélection.
   const network=state.network,route=state.route;
   $('live-status').textContent='Actualisation des positions…';
-  try {const d=await api('/api/live',{network,route});if(serial!==liveSerial || !state.live)return;
-    const b=map.getBounds();let total=0;for(const v of d.vehicles){if(route && v.route!==route)continue;total++;if(!b.contains([v.lat,v.lon]))continue;
+  try {
+    const useMetro = !network || network === tbmNetwork;
+    const [primary, metro] = await Promise.allSettled([
+      api('/api/live', {network, route}),
+      useMetro ? metroPositions(route, state.routes) : null
+    ]);
+    if (serial !== liveSerial || !state.live) return;
+    const backup = metro.status === 'fulfilled' ? metro.value : null;
+    if (primary.status === 'rejected' && !backup) throw primary.reason;
+    const d = primary.status === 'fulfilled' ? primary.value : {vehicles: [], sources: [], status: 'degraded'};
+    const vehicles = new Map(d.vehicles.map(v => [v.id, v]));
+    for (const v of backup?.vehicles || []) {
+      const current = vehicles.get(v.id);
+      if (!current || v.timestamp > current.timestamp) vehicles.set(v.id, v);
+    }
+    let delayed = 0;
+    const b=map.getBounds();let total=0;for(const v of vehicles.values()){if(route && v.route!==route)continue;total++;if(v.delayed)delayed++;if(!b.contains([v.lat,v.lon]))continue;
       const content=node('div','vehicle-pin');content.style.background=color(v.color);content.style.color=foreground(v.color);
       const hasBearing=v.bearing!==null && v.bearing!==undefined && Number.isFinite(Number(v.bearing));
       const direction=node('span','vehicle-direction',hasBearing?'▲':'');
       if(hasBearing)direction.style.transform='rotate('+Number(v.bearing)+'deg)';
+      if(v.delayed){content.style.opacity='0.7';content.style.borderStyle='dashed';}
       const label=node('span','vehicle-line',v.line || '?');content.append(direction,label);
-      const directionText=bearingLabel(v.bearing),vehicleTitle='Ligne '+(v.line || '?')+' · cap '+directionText;
+      const directionText=bearingLabel(v.bearing),vehicleTitle='Ligne '+(v.line || '?')+(hasBearing?' · cap '+directionText:'')+(v.delayed?' · dernière position connue':'');
       const marker=L.marker([v.lat,v.lon],{icon:L.divIcon({className:'',html:content,iconSize:[38,38],iconAnchor:[19,19]}),title:vehicleTitle});marker.bindTooltip(node('span','',vehicleTitle+' · '+hour(v.timestamp*1000)));marker.on('click',()=>showVehicle(v));marker.addTo(vehicleLayer);
     }
     const needsLine=d.sources?.some(s=>s.status==='select_line');
     const quota=d.sources?.some(s=>s.status==='rate_limited');
     const healthy=d.sources?.some(s=>s.status==='ok');
-    $('live-status').textContent=total?total+' véhicules récents · couverture partielle':needsLine?'Sélectionnez une ligne pour les positions SIRI':quota?'Positions : attente du quota fournisseur':healthy?'Aucune position récente reçue':d.status==='not_configured'?'Positions non connectées pour ce réseau':'Positions temporairement indisponibles';
+    $('live-status').textContent=total?[total-delayed?(total-delayed)+' en direct':'',delayed?delayed+' en différé (2 à 15 min)':''].filter(Boolean).join(' · '):backup?.expired?'Aucune position de moins de 15 min'+(network?'':' pour TBM'):needsLine?'Sélectionnez une ligne pour les positions SIRI':quota?'Positions : attente du quota fournisseur':healthy?'Aucune position récente reçue':d.status==='not_configured'?'Positions non connectées pour ce réseau':'Positions temporairement indisponibles';
     state.liveSources=d.sources;
   }catch(e){if(serial===liveSerial)$('live-status').textContent=e.message;}
 }
