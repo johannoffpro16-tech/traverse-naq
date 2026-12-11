@@ -16,6 +16,10 @@ async function api(path, params={}) {
     const r=await fetch((window.TRAVERSE_API || '')+path+(query.size?'?'+query:''),{signal:controller.signal});
     if(!r.ok) { let message='Le service est indisponible ('+r.status+').';try {message=(await r.json()).message || message;}catch {}throw Error(message); }
     return await r.json();
+  } catch (error) {
+    if (error.name === 'AbortError') throw Error('Le service Traverse met trop de temps à répondre. Réessayez dans un instant.');
+    if (error instanceof TypeError) throw Error('Connexion au service Traverse interrompue. Réessayez dans un instant.');
+    throw error;
   } finally {clearTimeout(timer);}
 }
 const map=L.map('map',{zoomControl:false,preferCanvas:true,maxZoom:19}).setView([45.25,0.25],7);
@@ -27,7 +31,7 @@ try {
 function clusters(kind,label,zoom) {return L.markerClusterGroup({maxClusterRadius:45,disableClusteringAtZoom:zoom,showCoverageOnHover:false,animate:false,iconCreateFunction:c=>L.divIcon({className:'cluster '+kind,html:'<b>'+c.getChildCount()+'</b><small>'+label+'</small>',iconSize:[46,46]})}).addTo(map);}
 const networkLayer=clusters('network-cluster','réseaux',11),stopLayer=L.layerGroup().addTo(map),trackLayer=L.layerGroup().addTo(map),vehicleLayer=clusters('vehicle-cluster','véh.',15),bikeLayer=clusters('bike-cluster','stations',15),selectionLayer=L.layerGroup().addTo(map),locationLayer=L.layerGroup().addTo(map),journeyLayer=L.layerGroup().addTo(map);
 const regionBounds=[[42.77,-1.92],[47.18,2.64]];
-let searchSerial=0,stopsSerial=0,liveSerial=0,bikesSerial=0;
+let searchSerial=0,stopsSerial=0,bikesSerial=0;
 let refreshDepartures=null;
 const natural=new Intl.Collator('fr',{numeric:true,sensitivity:'base'});
 function empty(message) { $('results').replaceChildren(node('p','empty',message)); }
@@ -53,7 +57,7 @@ async function chooseNetwork(id,fly=true) {
   state.network=id;state.route='';state.stop=null;state.query='';$('search').value='';state.selection++;$('network').value=id;trackLayer.clearLayers();selectionLayer.clearLayers();journeyLayer.clearLayers();$('details').hidden=true;
   const n=currentNetwork();$('location-label').textContent=n?.name || 'Nouvelle-Aquitaine';
   state.routes=[];if(fly){if(n && n.south!==null)map.fitBounds([[n.south,n.west],[n.north,n.east]],{padding:[35,35],maxZoom:13});else map.fitBounds(regionBounds);}
-  renderNetworkMarkers();
+  renderNetworkMarkers();renderLive();
   const selected=id;
   try {const data=await api('/api/routes',{network:id});if(state.network!==selected)return;state.routes=data.items;renderResults();} catch(e) {empty(e.message);}
   loadStops();loadLive();if(state.bikes)loadBikes();
@@ -228,6 +232,9 @@ async function metroRows(dataset, fields, ttl) {
     if (!Array.isArray(data)) throw Error('Réponse SAEIV inattendue');
     return data;
   });
+  request.catch(() => {
+    if (metroCache.get(dataset)?.request === request) metroCache.delete(dataset);
+  });
   metroCache.set(dataset, {request, until: Date.now() + ttl});
   return request;
 }
@@ -255,7 +262,7 @@ async function metroPositions(routeFilter, routes) {
     if (age > 900) { expired++; continue; }
     const route = routeById.get(routeId);
     vehicles.push({
-      id: 'tbm:ineo-bus:' + row.gid, network: tbmNetwork, vehicle_label: String(row.gid),
+      id: 'saeiv:' + row.gid, network: tbmNetwork, vehicle_label: String(row.gid),
       line: route?.name || line?.bm_libelle || '?', route: routeId, color: route?.color,
       mode: route?.mode ?? (row.vehicule?.startsWith('TRAM') ? 0 : row.vehicule === 'BUS' ? 3 : null),
       lat, lon, timestamp, destination: row.terminus,
@@ -266,45 +273,95 @@ async function metroPositions(routeFilter, routes) {
   return {vehicles, expired};
 }
 
-async function loadLive() {
-  const serial=++liveSerial;vehicleLayer.clearLayers();
-  if(!state.live){$('live-status').textContent='Positions des véhicules masquées';return;}
-  // Les anciennes requêtes peuvent se terminer, mais ne peuvent pas repeindre une nouvelle sélection.
-  const network=state.network,route=state.route;
-  $('live-status').textContent='Actualisation des positions…';
-  try {
-    const useMetro = !network || network === tbmNetwork;
-    const [primary, metro] = await Promise.allSettled([
-      api('/api/live', {network, route}),
-      useMetro ? metroPositions(route, state.routes) : null
-    ]);
-    if (serial !== liveSerial || !state.live) return;
-    const backup = metro.status === 'fulfilled' ? metro.value : null;
-    if (primary.status === 'rejected' && !backup) throw primary.reason;
-    const d = primary.status === 'fulfilled' ? primary.value : {vehicles: [], sources: [], status: 'degraded'};
-    const vehicles = new Map(d.vehicles.map(v => [v.id, v]));
-    for (const v of backup?.vehicles || []) {
-      const current = vehicles.get(v.id);
-      if (!current || v.timestamp > current.timestamp) vehicles.set(v.id, v);
-    }
-    let delayed = 0;
-    const b=map.getBounds();let total=0;for(const v of vehicles.values()){if(route && v.route!==route)continue;total++;if(v.delayed)delayed++;if(!b.contains([v.lat,v.lon]))continue;
-      const content=node('div','vehicle-pin');content.style.background=color(v.color);content.style.color=foreground(v.color);
-      const hasBearing=v.bearing!==null && v.bearing!==undefined && Number.isFinite(Number(v.bearing));
-      const direction=node('span','vehicle-direction',hasBearing?'▲':'');
-      if(hasBearing)direction.style.transform='rotate('+Number(v.bearing)+'deg)';
-      if(v.delayed){content.style.opacity='0.7';content.style.borderStyle='dashed';}
-      const label=node('span','vehicle-line',v.line || '?');content.append(direction,label);
-      const directionText=bearingLabel(v.bearing),vehicleTitle='Ligne '+(v.line || '?')+(hasBearing?' · cap '+directionText:'')+(v.delayed?' · dernière position connue':'');
-      const marker=L.marker([v.lat,v.lon],{icon:L.divIcon({className:'',html:content,iconSize:[38,38],iconAnchor:[19,19]}),title:vehicleTitle});marker.bindTooltip(node('span','',vehicleTitle+' · '+hour(v.timestamp*1000)));marker.on('click',()=>showVehicle(v));marker.addTo(vehicleLayer);
-    }
-    const needsLine=d.sources?.some(s=>s.status==='select_line');
-    const quota=d.sources?.some(s=>s.status==='rate_limited');
-    const healthy=d.sources?.some(s=>s.status==='ok');
-    $('live-status').textContent=total?[total-delayed?(total-delayed)+' en direct':'',delayed?delayed+' en différé (2 à 15 min)':''].filter(Boolean).join(' · '):backup?.expired?'Aucune position de moins de 15 min'+(network?'':' pour TBM'):needsLine?'Sélectionnez une ligne pour les positions SIRI':quota?'Positions : attente du quota fournisseur':healthy?'Aucune position récente reçue':d.status==='not_configured'?'Positions non connectées pour ce réseau':'Positions temporairement indisponibles';
-    state.liveSources=d.sources;
-  }catch(e){if(serial===liveSerial)$('live-status').textContent=e.message;}
+let liveView;
+function vehicleKey(vehicle) {
+  if (vehicle.network === tbmNetwork) {
+    const match = /^(?:saeiv:|tbm:ineo-(?:bus|tram):)(\d+)$/.exec(vehicle.id);
+    if (match) return 'tbm:' + match[1];
+  }
+  return vehicle.id;
 }
+
+function renderLive() {
+  const view = liveView;
+  if (!state.live || !view || view.network !== state.network || view.route !== state.route) {
+    vehicleLayer.clearLayers();
+    return;
+  }
+  const vehicles = new Map();
+  for (const candidate of [...view.primary, ...view.metro]) {
+    const key = vehicleKey(candidate);
+    const previous = vehicles.get(key);
+    if (!previous || candidate.timestamp > previous.timestamp) vehicles.set(key, candidate);
+  }
+  let delayed = 0;
+  const now = Date.now() / 1000;
+  vehicleLayer.clearLayers();
+  const b=map.getBounds();let total=0;for(const candidate of vehicles.values()){
+    const age = now - candidate.timestamp;
+    if (!Number.isFinite(age) || age < -60 || age > 900) continue;
+    const v = {...candidate, delayed: age > 120};
+    total++;if(v.delayed)delayed++;if(!b.contains([v.lat,v.lon]))continue;
+    const content=node('div','vehicle-pin');content.style.background=color(v.color);content.style.color=foreground(v.color);
+    const hasBearing=v.bearing!==null && v.bearing!==undefined && Number.isFinite(Number(v.bearing));
+    const direction=node('span','vehicle-direction',hasBearing?'▲':'');
+    if(hasBearing)direction.style.transform='rotate('+Number(v.bearing)+'deg)';
+    if(v.delayed){content.style.opacity='0.7';content.style.borderStyle='dashed';}
+    const label=node('span','vehicle-line',v.line || '?');content.append(direction,label);
+    const directionText=bearingLabel(v.bearing),vehicleTitle='Ligne '+(v.line || '?')+(hasBearing?' · cap '+directionText:'')+(v.delayed?' · dernière position connue':'');
+    const marker=L.marker([v.lat,v.lon],{icon:L.divIcon({className:'',html:content,iconSize:[38,38],iconAnchor:[19,19]}),title:vehicleTitle});marker.bindTooltip(node('span','',vehicleTitle+' · '+hour(v.timestamp*1000)));marker.on('click',()=>showVehicle(v));marker.addTo(vehicleLayer);
+  }
+  const counts = [];
+  if (total > delayed) counts.push((total - delayed) + ' en direct');
+  if (delayed) counts.push(delayed + ' en différé (2 à 15 min)');
+  if (!total && view.message) counts.push(view.message);
+  if (view.interrupted) counts.push('Actualisation partielle · nouvel essai automatique');
+  $('live-status').textContent = counts.join(' · ') || 'Actualisation des positions…';
+}
+
+async function loadLive() {
+  if (!state.live) {
+    liveView = null;
+    vehicleLayer.clearLayers();
+    $('live-status').textContent = 'Positions des véhicules masquées';
+    return;
+  }
+  const {network, route} = state;
+  if (!liveView || liveView.network !== network || liveView.route !== route) {
+    liveView = {network, route, primary: [], metro: [], message: '', loading: false};
+    renderLive();
+  }
+  const view = liveView;
+  if (view.loading) return;
+  view.loading = true;
+  view.interrupted = false;
+  const isCurrent = () => liveView === view && state.live && state.network === network && state.route === route;
+  const primary = api('/api/live', {network, route}).then(data => {
+    if (!isCurrent()) return;
+    if (!Array.isArray(data.vehicles)) throw Error('Positions illisibles.');
+    const failed = new Set((data.sources || []).filter(s => !['ok','select_line'].includes(s.status)).map(s => s.network_id));
+    const retained = view.primary.filter(v => failed.has(v.network) && Date.now()/1000-v.timestamp <= 900);
+    view.primary = [...retained, ...data.vehicles.filter(v => !route || v.route === route)];
+    state.liveSources = data.sources;
+    view.interrupted ||= failed.size > 0;
+    view.message = data.sources?.some(s => s.status === 'select_line') ? 'Sélectionnez une ligne pour les positions SIRI' :
+      data.status === 'not_configured' ? 'Positions non connectées pour ce réseau' : 'Aucune position récente reçue';
+    renderLive();
+  });
+  const metro = (!network || network === tbmNetwork) && metroPositions(route, state.routes).then(data => {
+    if (!isCurrent()) return;
+    view.metro = data.vehicles;
+    view.expired = data.expired;
+    renderLive();
+  });
+  const results = await Promise.allSettled([primary, metro]);
+  view.loading = false;
+  if (!isCurrent()) return;
+  view.interrupted ||= results.some(r => r.status === 'rejected');
+  if (view.expired && network === tbmNetwork) view.message = 'Derniers relevés TBM disponibles il y a plus de 15 min';
+  renderLive();
+}
+
 async function loadBikes() {
   const serial=++bikesSerial;bikeLayer.clearLayers();if(!state.bikes)return;
   try {const d=await api('/api/bikes',{network:state.network});if(serial!==bikesSerial || !state.bikes)return;
@@ -344,9 +401,15 @@ $('close-details').onclick=()=>{state.selection++;state.stop=null;$('details').h
 $('coverage-button').onclick=showCoverage;$('close-coverage').onclick=()=>$('coverage').close();
 $('locate-button').onclick=()=>$('now-open').click();
 document.addEventListener('keydown',e=>{if(e.key==='/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)){e.preventDefault();$('search').focus();}if(e.key==='Escape'){$('details').hidden=true;state.selection++;}});
-map.on('moveend',()=>{clearTimeout(loadStops.timer);loadStops.timer=setTimeout(loadStops,180);clearTimeout(loadLive.timer);loadLive.timer=setTimeout(loadLive,250);});
-setInterval(()=>{$('clock').textContent=hour(Date.now());if(!document.hidden){if(state.live)loadLive();if(state.bikes)loadBikes();if(state.stop && refreshDepartures)refreshDepartures();}},30000);
-(async()=>{try{const d=await api('/api/networks');state.networks=d.items;state.meta=d.data;for(const n of d.items){const o=node('option','',n.name);o.value=n.id;$('network').append(o);}$('stats').textContent=fmt.format(d.items.length)+' réseaux · '+fmt.format(d.items.reduce((s,n)=>s+n.routes,0))+' lignes';renderResults();renderNetworkMarkers();loadLive();}catch(e){empty(e.message);$('stats').textContent='Données indisponibles';$('live-status').textContent='Connexion au service requise';}})();
+map.on('moveend',()=>{clearTimeout(loadStops.timer);loadStops.timer=setTimeout(loadStops,180);renderLive();});
+setInterval(()=>{$('clock').textContent=hour(Date.now());if(!document.hidden){loadNetworks();if(state.live)loadLive();if(state.bikes)loadBikes();if(state.stop && refreshDepartures)refreshDepartures();}},30000);
+let catalogLoading = false;
+async function loadNetworks(){
+  if (catalogLoading || state.networks.length) return;
+  catalogLoading = true;
+  try{const d=await api('/api/networks');state.networks=d.items;state.meta=d.data;for(const n of d.items){const o=node('option','',n.name);o.value=n.id;$('network').append(o);}$('stats').textContent=fmt.format(d.items.length)+' réseaux · '+fmt.format(d.items.reduce((s,n)=>s+n.routes,0))+' lignes';renderResults();renderNetworkMarkers();loadLive();}catch(e){empty(e.message);$('stats').textContent='Données indisponibles';$('live-status').textContent='Connexion au service requise';}finally{catalogLoading=false;}}
+loadNetworks();
+window.addEventListener('online',()=>{loadNetworks();loadLive();});
 
 const planner = $('planner');
 const chosen = {};
@@ -627,24 +690,33 @@ $('community-send').onclick=async()=>{
   }
   send();
 };
-$('now-open').onclick=()=>{
-  const serial=++state.selection;
-  state.stop=null;
+function nearbyOptions(serial, message) {
+  if (serial !== state.selection) return;
+  showDetails(message);
+  const retry = node('button','secondary','Réessayer ma position');
+  retry.onclick = () => $('now-open').click();
+  const centre = node('button','secondary','Chercher autour du centre de la carte');
+  centre.onclick = () => {
+    const point = map.getCenter();
+    nearbyAt(++state.selection, point.lat, point.lng, 'Centre de la carte');
+  };
+  const search = node('button','text-button','Rechercher un arrêt par son nom');
+  search.onclick = () => {
+    $('close-details').click();
+    setTab('stops');
+    $('search').focus();
+  };
+  $('details-body').append(centre, search, retry);
+}
+
+async function nearbyAt(serial, lat, lon, reference) {
+  if (serial !== state.selection) return;
   showDetails('Recherche des arrêts proches…');
-  if(!navigator.geolocation){showDetails('La géolocalisation n’est pas disponible dans ce navigateur. Recherchez un arrêt par son nom.');return;}
-  navigator.geolocation.getCurrentPosition(async pos=>{
-    if(serial!==state.selection)return;
-    try{
-      const lat=pos.coords.latitude,lon=pos.coords.longitude;
-      locationLayer.clearLayers();
-      const accuracy=Math.max(15,Math.min(Number(pos.coords.accuracy)||80,1000));
-      L.circle([lat,lon],{radius:accuracy,color:'#08a5d1',weight:1,fillColor:'#08a5d1',fillOpacity:.09}).addTo(locationLayer);
-      L.circleMarker([lat,lon],{radius:8,color:'#fff',weight:3,fillColor:'#322475',fillOpacity:1}).bindTooltip('Votre position').addTo(locationLayer);
-      map.setView([lat,lon],Math.max(14,Math.min(16,map.getZoom())));
+  try {
       const {items}=await api('/api/nearby',{lat:lat.toFixed(4),lon:lon.toFixed(4)});
       if(serial!==state.selection)return;
       const box=$('details-body');
-      box.replaceChildren(node('p','label','À PROXIMITÉ'),node('h2','','Départs autour de moi'),node('p','muted','Arrêts dans un rayon de 1,5 km · '+(accuracy>100?'position approximative à ±'+Math.round(accuracy)+' m':'position précise')));
+      box.replaceChildren(node('p','label','À PROXIMITÉ'),node('h2','','Départs à proximité'),node('p','muted','Arrêts dans un rayon de 1,5 km · '+reference));
       if(!items.length){box.append(node('p','', 'Aucun arrêt avec horaire importé dans un rayon de 1,5 km.'),node('p','muted','Élargissez la recherche en choisissant un arrêt sur la carte ou dans l’onglet Arrêts.'));return;}
       const cards=items.map(stop=>{const card=node('article','nearby-stop'),head=node('div','nearby-stop-head'),title=node('button','nearby-stop-name',stop.name);title.type='button';title.onclick=()=>showStop(stop.id);const walk=Math.max(1,Math.round(stop.metres/75)),distance=stop.metres<1000?stop.metres+' m':(stop.metres/1000).toLocaleString('fr-FR',{maximumFractionDigits:1})+' km';head.append(title,node('span','nearby-distance',distance+' · ~'+walk+' min à pied'));card.append(head);const departures=node('div','nearby-departures','Chargement des prochains passages…');card.append(departures);const actions=node('div','nearby-actions');for(const [side,label] of [['from','Partir d’ici'],['to','Aller ici']]){const button=node('button','text-button',label);button.type='button';button.onclick=()=>{$('plan-address').checked=false;setJourneyStop(side,stop.id,stop.name);planner.showModal();$('plan-'+(side==='from'?'to':'from')).focus();};actions.append(button);}card.append(actions);return {stop,card,departures};});
       for(const item of cards)box.append(item.card);
@@ -655,6 +727,25 @@ $('now-open').onclick=()=>{
         if(!upcoming.length){list.append(node('p','muted','Aucun passage annoncé prochainement.'));continue;}
         for(const departure of upcoming){const row=node('div','nearby-departure'),line=node('span','nearby-line',departure.line||'—'),destination=node('span','nearby-destination',departure.destination||'Destination non renseignée');const when=departure.expected_at||departure.scheduled_at||new Date(departure.timestamp*1000).toISOString();const minutes=Math.max(0,Math.round((new Date(when).getTime()-Date.now())/60000));const time=node('strong','nearby-time',minutes<1?'À l’instant':minutes+' min');const source=node('small',departure.kind==='realtime'?'live-label':'',departure.kind==='realtime'?'Temps réel':'Horaire théorique');destination.append(source);row.append(line,destination,time);list.append(row);}
       }
-    }catch(e){if(serial===state.selection)showDetails(e.message);}
-  },error=>{if(serial!==state.selection)return;const message=error.code===1?'Autorisez la position dans les réglages du navigateur pour afficher les arrêts autour de vous.':error.code===3?'La recherche de position a expiré. Réessayez ou recherchez un arrêt par son nom.':'Position indisponible. Vérifiez le GPS ou recherchez un arrêt par son nom.';showDetails(message);},{timeout:12000,maximumAge:30000,enableHighAccuracy:true});
+  } catch(error) { nearbyOptions(serial, error.message); }
+}
+
+$('now-open').onclick=()=>{
+  const serial = ++state.selection;
+  state.stop = null;
+  if (!navigator.geolocation) { nearbyOptions(serial,'Géolocalisation indisponible sur cet appareil.'); return; }
+  nearbyOptions(serial,'Recherche de votre position…');
+  navigator.geolocation.getCurrentPosition(pos => {
+    if (serial !== state.selection) return;
+    const {latitude: lat, longitude: lon, accuracy} = pos.coords;
+    locationLayer.clearLayers();
+    if (Number.isFinite(accuracy)) L.circle([lat,lon],{radius:accuracy,color:'#08a5d1',weight:1,fillColor:'#08a5d1',fillOpacity:.09}).addTo(locationLayer);
+    L.circleMarker([lat,lon],{radius:8,color:'#fff',weight:3,fillColor:'#322475',fillOpacity:1}).bindTooltip('Votre position').addTo(locationLayer);
+    map.setView([lat,lon],Math.max(14,Math.min(16,map.getZoom())));
+    nearbyAt(serial, lat, lon, Number.isFinite(accuracy) ? 'Précision annoncée ±'+Math.round(accuracy)+' m' : 'Position de votre appareil');
+  }, error => {
+    const text = error.code === 1 ? 'Accès à votre position refusé par le navigateur.' :
+      error.code === 3 ? 'Votre appareil n’a pas fourni sa position à temps.' : 'Votre appareil ne peut pas déterminer sa position.';
+    nearbyOptions(serial, text);
+  }, {timeout:18000,maximumAge:60000,enableHighAccuracy:false});
 };
