@@ -145,3 +145,5 @@ dialog form > .tool { background:var(--ink); color:#fff; }
 #partner-map { width:min(940px,94vw); max-height:94vh; }
 #partner-frame iframe { width:100%; height:65vh; height:65dvh; border:0; border-radius:12px; }
 #partner-link { display:inline-block; margin-top:.6rem; }
+
+.vehicle-pin.estimate-pin {background:white;color:#392d76;border:2px dashed #665a98;min-width:40px;padding:0 3px;box-sizing:border-box;font-size:12px}

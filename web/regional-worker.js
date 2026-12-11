@@ -9,32 +9,29 @@ const normalized = text => String(text || '').normalize('NFD').replace(/[\u0300-
 const publicId = (feed, type, raw) => 'offer:'+feed+':'+type+':'+raw;
 const rawId = (id, feed, type) => id?.startsWith(publicId(feed,type,'')) ? id.slice(publicId(feed,type,'').length) : null;
 
-function csvRows(text) {
-  const result = [];
-  let header, row = [], field = '', quoted = false;
-  function end() {
-    row.push(field);
-    if (!header) header=row;
-    else if (row.some(Boolean)) result.push(Object.fromEntries(header.map((k,i)=>[k,row[i] || ''])));
-    row=[]; field='';
-  }
-  for (let i=0;i<text.length;i++) {
+function* csvRecords(text) {
+  let header, row=[], field='', quoted=false;
+  for(let i=0;i<=text.length;i++){
     const ch=text[i];
-    if(ch==='"') {
-      if(quoted && text[i+1]==='"'){field+='"';i++;} else quoted=!quoted;
-    } else if(!quoted && ch===','){row.push(field);field='';}
-    else if(!quoted && (ch==='\n' || ch==='\r')){if(ch==='\r' && text[i+1]==='\n')i++;end();}
-    else field+=ch;
+    if(ch==='"'){
+      if(quoted && text[i+1]==='"'){field+='"';i++;}else quoted=!quoted;
+    }else if(!quoted && ch===','){row.push(field);field='';}
+    else if(i===text.length || (!quoted && (ch==='\n'||ch==='\r'))){
+      if(ch==='\r' && text[i+1]==='\n')i++;
+      row.push(field);
+      if(!header)header=row;
+      else if(row.some(Boolean))yield Object.fromEntries(header.map((k,j)=>[k,row[j]||'']));
+      row=[];field='';
+    }else field+=ch;
   }
-  if(field || row.length)end();
-  return result;
 }
-function table(bytes, name) {
+function* tableRecords(bytes,name){
   const suffix=name+'.txt';
   const files=fflate.unzipSync(bytes,{filter:f=>f.name.split('/').pop()===suffix && f.originalSize<=96*1024*1024});
   const first=Object.values(files)[0];
-  return first ? csvRows(decoder.decode(first)) : [];
+  if(first)yield* csvRecords(decoder.decode(first));
 }
+function table(bytes,name){return Array.from(tableRecords(bytes,name));}
 function gtfsTime(s) {
   if(!/^\d{1,3}:[0-5]\d:[0-5]\d$/.test(s))return null;
   const [h,m,sec]=s.split(':').map(Number);return h*3600+m*60+sec;
