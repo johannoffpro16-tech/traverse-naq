@@ -1,0 +1,26 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "traverse-naq-api",
+  "main": "./worker.mjs",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "assets": {
+    "directory": "../data/cloudflare-assets",
+    "binding": "ASSETS",
+    "html_handling": "none"
+  },
+  "vars": {
+    "TRAVERSE_ORIGIN": "https://traverse-naq.netlify.app",
+    "TRAVERSE_TRANSITOUS_CONTACT": "https://traverse-naq.netlify.app/"
+  },
+  "durable_objects": {
+    "bindings": [
+      { "name": "COMMUNITY", "class_name": "CommunityHub" },
+      { "name": "QUOTA", "class_name": "UpstreamQuota" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["CommunityHub", "UpstreamQuota"] }
+  ]
+}
