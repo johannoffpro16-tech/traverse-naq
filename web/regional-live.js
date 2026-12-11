@@ -582,8 +582,35 @@ const regionalFeeds = [
   },
 ];
 
-const regionalCache = new Map();
-
+const rrtl = {id:'rrtl',name:regionalOffers.rrtl[1],network:'live:rrtl',also:Object.values(landesAgencies),
+  url:'/regional-data/rrtl-rt',source:'https://gtfs-rt.infra-hubup.fr/rrtl/current/gtfs',producer:'RRTL · Hubup',
+  bounds:[[offerMetadata.rrtl.south,offerMetadata.rrtl.west],[offerMetadata.rrtl.north,offerMetadata.rrtl.east]],lines:{}};
+const limoges = {id:'tcl-tu',network:'CA_LIMOGES_METROPOLE:Operator:STCLM',name:'TCL · Limoges',url:'/regional-data/tcl-tu',
+  producer:'Bus Tracker · TCL',source:'https://bus-tracker.fr/attributions',onlyTimes:true,lines:{}};
+const niortAlternative = {...regionalFeeds.find(f=>f.id==='tanlib'),id:'niort-tu',url:'/regional-data/niort-tu',
+  onlyTimes:true,source:'https://bus-tracker.fr/attributions',producer:'Bus Tracker · Tanlib'};
+const niortPositions = {...niortAlternative,id:'niort-vp',url:'/regional-data/niort-vp',onlyTimes:false,onlyPositions:true,fallback:'tanlib'};
+const yeloAlternative = {id:'yelo-rt',network:'CA_LA_ROCHELLE:Operator:YELOLaRochelle',name:'Yélo · La Rochelle',
+  url:'/regional-data/yelo-rt',source:'https://bus-tracker.fr/attributions',producer:'Bus Tracker · Yélo',
+  bounds:[[46.0,-1.30],[46.37,-0.87]],lines:{}};
+regionalFeeds.push(rrtl,limoges,niortAlternative,niortPositions,yeloAlternative);
+const regionalCache = new Map(), vehicleRequests = new WeakMap();
+function includesNetwork(feed,id){return feed.network===id || feed.also?.includes(id);}
+function readRegionalMessage(feed) {
+  const cached=regionalCache.get(feed.url);
+  if(cached && Date.now()<cached.until)return cached.request;
+  const request=Promise.all([import('./gtfs-positions.mjs'),fetch(feed.url,{signal:AbortSignal.timeout(8500)})])
+    .then(async([bindings,r])=>{
+      if(!r.ok)throw Error('Source indisponible');
+      const data=await r.arrayBuffer();
+      if(data.byteLength>8*1024*1024)throw Error('Flux trop volumineux');
+      const message=bindings.default.transit_realtime.FeedMessage.decode(new Uint8Array(data));
+      const ts=Number(message.header?.timestamp),now=Date.now()/1000;
+      if(!ts || message.header.incrementality===1 || now-ts>900 || ts>now+60)throw Error('Flux périmé ou différentiel');
+      return message;
+    });
+  regionalCache.set(feed.url,{request,until:Date.now()+30000});return request;
+}
 function regionalVehicles(message, feed, now) {
   if (!message.header || message.header.incrementality === 1) throw Error('Format de flux non pris en charge');
   const generated = Number(message.header.timestamp);
@@ -604,6 +631,8 @@ function regionalVehicles(message, feed, now) {
     vehicles.push({
       id: feed.id + ':' + key, network: feed.network, network_name: feed.name,
       mode: 3, line: line[0] || null, color: line[1], raw_route: raw,
+      operator_network: feed.id==='rrtl' ? landesAgencies[line[2]] : null,
+      offer_route: regionalOffers[feed.id] && raw ? 'offer:'+feed.id+':r:'+raw : null,
       lat, lon, timestamp, position_source: feed.producer + ' · GTFS-RT',
       vehicle_label: v.vehicle?.label || null, trip_id: v.trip?.tripId || null,
       bearing: Object.hasOwn(v.position, 'bearing') && v.position.bearing >= 0 && v.position.bearing < 360 ? v.position.bearing : null,
@@ -613,26 +642,19 @@ function regionalVehicles(message, feed, now) {
   return vehicles;
 }
 
-function readRegionalFeed(feed, regionalView) {
-  const cached = regionalCache.get(feed.id);
-  if (cached && Date.now() < cached.until) return cached.request;
-  const request = Promise.all([import('./gtfs-positions.mjs'), fetch(feed.url, {signal: AbortSignal.timeout(9000)})])
-    .then(async ([bindings, response]) => {
-      if (!response.ok) throw Error('Source indisponible');
-      const data = await response.arrayBuffer();
-      if (data.byteLength > 8 * 1024 * 1024) throw Error('Flux trop volumineux');
-      const message = bindings.default.transit_realtime.FeedMessage.decode(new Uint8Array(data));
-      return regionalVehicles(message, feed, Date.now() / 1000);
-    });
-  const ttl = regionalView && feed.url.startsWith('/regional-data/') ? 60000 : 30000;
-  regionalCache.set(feed.id, {request, until: Date.now() + ttl});
+function readRegionalFeed(feed) {
+  const raw=readRegionalMessage(feed);
+  if(vehicleRequests.has(raw))return vehicleRequests.get(raw);
+  const request=Promise.all([raw,feed===rrtl?offerQuery('rtRoutes','rrtl',{}):feed.lines]).then(([message,lines])=>
+    regionalVehicles(message,{...feed,lines},Date.now()/1000));
+  vehicleRequests.set(raw,request);
   return request;
 }
 
 function localRouteForPosition(vehicle, routes) {
   if (!vehicle.raw_route) return null;
   const prefix = vehicle.network.split(':')[0] + ':Line:';
-  const exact = routes.find(r => r.agency === vehicle.network && r.id === prefix + vehicle.raw_route);
+  const exact = routes.find(r => r.agency === vehicle.network && [prefix + vehicle.raw_route,vehicle.raw_route,vehicle.offer_route].includes(r.id));
   if (exact && (!vehicle.line || exact.name === vehicle.line)) return exact;
   if (!vehicle.line) return null;
   const matching = routes.filter(r => r.agency === vehicle.network && r.name === vehicle.line);
