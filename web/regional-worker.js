@@ -144,10 +144,34 @@ function schedule(b,key,now) {
 async function query(op,feed,p) {
   const b=await load(feed);
   if(op==='rtRoutes')return Object.fromEntries([...b.routes].map(([key,r])=>[key,[r.name,r.color,r.operator]]));
-  if(op==='alias'){
-    if(b.stops.has(p.id))return p.id;
-    const possible=[...b.stops].filter(([,s])=>normalized(s.name)===normalized(p.name) && distance(s,p.lat,p.lon)<=80);
-    return possible.length===1?possible[0][0]:null;
+  if(op==='platforms'){
+    timetable(b);
+    const nearby=[...b.stops].filter(([id,s])=>id===p.stop.id || distance(s,p.stop.lat,p.stop.lon)<=85);
+    const mapped=[];
+    for(const row of p.rows){
+      const prefix=row.agency.split(':')[0]+':VehicleJourney:';
+      const raw=row.trip.startsWith(prefix)?row.trip.slice(prefix.length):row.trip;
+      const matches=[];
+      for(const [id,s] of nearby){
+        for(const candidate of b.times.get(id) || []){
+          if(candidate.trip!==raw && candidate.trip!==row.trip)continue;
+          const route=b.routes.get(candidate.route), sameId=id===p.stop.id;
+          if(route.name!==row.line && candidate.route!==row.route)continue;
+          if(!sameId && candidate.seq!==row.sequence && normalized(s.name)!==normalized(p.stop.name))continue;
+          const date=row.service_date, day=Date.UTC(+date.slice(0,4),+date.slice(4,6)-1,+date.slice(6,8))/1000;
+          const nativeTime=day-offset(day+43200)+candidate.sec;
+          if(Math.abs(nativeTime-Date.parse(row.scheduled_at)/1000)>60)continue;
+          matches.push({stop:id,trip:candidate.trip,route:candidate.route,sequence:candidate.seq});
+        }
+      }
+      mapped.push(matches.length===1?matches[0]:null);
+    }
+    const named=nearby.filter(([id,s])=>id===p.stop.id || normalized(s.name)===normalized(p.stop.name));
+    const exact=nearby.find(([id])=>id===p.stop.id);
+    // Opposite platforms with the same name must not share predictions.
+    const platform=exact || (named.length===1?named[0]:null);
+    const rows=platform && p.now?schedule(b,platform[0],p.now):[];
+    return {mapped,rows};
   }
   if(op==='routes')return {items:[...b.routes.values()]};
   const key=rawId(p.id,feed,'s'), route=rawId(p.route || p.id,feed,'r');

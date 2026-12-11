@@ -34,7 +34,7 @@ function indexUpdates(message,now){
 }
 function prediction(row,stop,feed,updates){
   const prefix=row.agency.split(':')[0], rawTrip=row.trip.startsWith(prefix+':VehicleJourney:')?row.trip.slice((prefix+':VehicleJourney:').length):row.trip;
-  const candidates=updates.get(row.trip)||updates.get(rawTrip)||[];
+  const candidates=updates.get(row.raw_trip || row.trip)||updates.get(rawTrip)||[];
   const valid=[];
   for(const u of candidates){
     const d=u.trip;
@@ -70,28 +70,48 @@ async function enrichBoard(board,params,remote,feedKey){
     try{
       const data=await readRegionalMessage(feed);
       const updates=indexUpdates(data,now), ts=Number(data.header.timestamp);
-      let stop=feedKey?params.id.slice(('offer:'+feedKey+':s:').length):params.id;
-      // The national aggregate uses different quay identifiers. Resolve only one identically
-      // named platform within 80 m when the raw messages do not reference the canonical ID.
-      const native= !['tcl-tu','niort-tu','yelo-rt'].includes(feed.id);
+      let platforms, extra=[];
+      const stop=feedKey?params.id.slice(('offer:'+feedKey+':s:').length):params.id;
+      // For imported aggregate rows, verify the producer's course, line, scheduled
+      // time and physical platform together before translating different quay IDs.
+      const native=!['tcl-tu','niort-tu','yelo-rt'].includes(feed.id);
       if(updates.size && !feedKey && native){
-        const detail=recentStops.get(params.id) || (await remote('/api/stop',{id:params.id})).stop;
-        stop=await offerQuery('alias',feed.id,detail) || params.id;
+        const detail=recentStops.get(params.id) || await remote('/api/stop',{id:params.id});
+        const eligible=board.items.map((row,index)=>({row,index})).filter(({row})=>
+          row.kind==='scheduled' && includesNetwork(feed,row.agency) && row.service_date && row.scheduled_at);
+        const sourceBoard=await offerQuery('platforms',feed.id,{stop:detail.stop,now,rows:eligible.map(e=>e.row)});
+        platforms=new Map(eligible.map((e,i)=>[e.index,sourceBoard.mapped[i]]));
+        for(const row of sourceBoard.rows){
+          const routes=detail.routes.filter(r=>includesNetwork(feed,r.agency) && r.name===row.line);
+          if(routes.length!==1)continue;
+          const local=routes[0], candidate={...row,route:local.id,agency:local.agency};
+          const live=prediction(candidate,row.raw_stop,feed,updates);
+          if(live && live.timestamp>=now-30)extra.push({...live,prediction_source:feed.producer});
+        }
       }
-      const lines=feed.id==='rrtl' && !feedKey && updates.size?await offerQuery('rtRoutes','rrtl',{}):feed.lines;
-      return {feed:{...feed,lines},stop,updates,status:now-ts<=300?'ok':'stale'};
+      return {feed,stop,updates,platforms,extra,status:now-ts<=300?'ok':'stale'};
     }catch{return {feed,status:'unavailable'};}
   }));
-  const items=board.items.map(row=>{
+  const items=board.items.map((row,index)=>{
     if(row.kind!=='scheduled')return row;
     for(const s of sources){
       if(!s.updates || !includesNetwork(s.feed,row.agency))continue;
-      const best=prediction(row,s.stop,s.feed,s.updates);
-      if(best)return {...best,prediction_source:s.feed.producer};
+      const mapped=s.platforms?.get(index);
+      const ref=mapped?{...row,raw_trip:mapped.trip,raw_route:mapped.route,sequence:mapped.sequence}:row;
+      const best=prediction(ref,mapped?.stop || s.stop,s.feed,s.updates);
+      if(best)return {...best,sequence:row.sequence,prediction_source:s.feed.producer};
     }
     return row;
   }).filter(r=>!feedKey || r.timestamp>=now-30).sort((a,b)=>a.timestamp-b.timestamp);
-  const shown=feedKey?items.slice(0,20):items;
+  for(const source of sources)for(const candidate of source.extra || []){
+    const sameSlot=items.filter(r=>r.route===candidate.route && Date.parse(r.scheduled_at)===Date.parse(candidate.scheduled_at));
+    if(!sameSlot.length)items.push({...candidate,source_only:true});
+    else if(sameSlot.length===1 && sameSlot[0].kind==='scheduled' && normalize(sameSlot[0].destination)===normalize(candidate.destination)){
+      const local=sameSlot[0];Object.assign(local,candidate,{trip:local.trip,sequence:local.sequence});
+    }
+  }
+  items.sort((a,b)=>a.timestamp-b.timestamp);
+  const shown=(feedKey || sources.some(s=>s.extra?.length))?items.slice(0,20):items;
   return {...board,items:shown,realtime_count:shown.filter(r=>r.kind==='realtime').length,
     prediction_sources:[...(board.prediction_sources || []),...sources.map(s=>({name:s.feed.producer,status:s.status}))]};
 }
@@ -103,7 +123,7 @@ function localSourcesForArea(p){
   return Object.keys(regionalOffers).filter(k=>{const m=offerMetadata[k];return !box || (m.east>=box[0] && m.north>=box[1] && m.west<=box[2] && m.south<=box[3]);});
 }
 async function regionalApi(path,p,remote){
-  const op=path.replace('/api/',''),feed=offerKey(p.id)||offerKey(p.route)||offerKey(p.network);
+  const op=path.replace('/api/',''),feed=offerKey(p.id || p.route || p.network);
   if(op==='networks'){
     const base=await remote(path,p);return {...base,items:[...base.items,...offerNetworkRows()].sort((a,b)=>a.name.localeCompare(b.name,'fr'))};
   }
@@ -112,13 +132,14 @@ async function regionalApi(path,p,remote){
       const items=await offerQuery(op,feed,{...p,now:Date.now()/1000});
       return enrichBoard({items,status:'ok',message:'Aucun départ prévu dans les 36 prochaines heures.'},p,remote,feed);
     }
-    const board=await remote(path,p);return enrichBoard(board,p,remote,null);
+    const args=offerKey(p.network)?{...p,network:''}:p;
+    const board=await remote(path,args);return enrichBoard(board,args,remote,null);
   }
   if(feed && ['route','routes','stop','stops'].includes(op))return offerQuery(op,feed,p);
   if(op==='stop'){
     const result=await remote(path,p);
     if(recentStops.size>160)recentStops.clear();
-    recentStops.set(p.id,result.stop);return result;
+    recentStops.set(p.id,result);return result;
   }
   if((op==='stops' && !p.network && !p.route && (p.bbox || p.q?.length>=2)) || op==='nearby'){
     const sources=localSourcesForArea(p);

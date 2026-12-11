@@ -219,7 +219,7 @@ function renderDepartures(times,list) {
     if(live && t.scheduled_at && t.delay_seconds!==null && t.delay_seconds!==undefined && Math.abs(t.delay_seconds)>=30){const mins=Math.round(t.delay_seconds/60);clock.append(node('small','', 'prévu '+hour(t.scheduled_at)+' · '+(mins>0?'+':'')+mins+' min'));}
     else clock.append(node('small','',new Date(value).toLocaleDateString('fr-FR',{day:'2-digit',month:'2-digit',timeZone:'Europe/Paris'})));
     if(live && t.uncertainty>0)dest.append(node('small','','Prévision à ±'+Math.ceil(t.uncertainty/60)+' min'));
-    if(!offerKey(t.route) && !cancelled && Math.abs(t.timestamp-Date.now()/1000)<3600){
+    if(!t.source_only && !offerKey(t.route) && !cancelled && Math.abs(t.timestamp-Date.now()/1000)<3600){
       const onBoard=node('button','text-button','Je suis à bord');
       onBoard.onclick=()=>openObservation(t);
       const observed=node('small','muted','');observed.dataset.observedTrip=t.trip;dest.append(onBoard,observed);
