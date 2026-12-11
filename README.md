@@ -227,13 +227,73 @@ ni de collecteur permanent, ni de cache Redis. Le cache HTTP et les réservation
 de quota sont partagés sur le même disque via SQLite. Pour plusieurs machines,
 un collecteur central ou un mécanisme de quota distribué serait nécessaire.
 
-## Préparer l’hébergement
+## Publier avec Netlify et Cloudflare Workers
 
-Traverse est séparé en deux services : Netlify sert l’interface statique, tandis
-que l’API Python tourne sur un service avec disque persistant. Le connecteur
-Netlify n’exécute pas cette API WSGI ni le stockage SQLite local.
+Netlify publie l’interface. Le Worker sert les horaires régionaux à partir de
+fichiers statiques, consulte les producteurs pour le temps réel et appelle
+Transitous pour les itinéraires, y compris vélo + transports. Après publication,
+le Mac peut être éteint. L’API du projet répond sur
+[son point de contrôle](https://traverse-naq-api.traverse-api-free.workers.dev/api/health).
 
-La configuration préparée utilise Netlify pour le front et Render pour l’API :
+**1. Préparer les horaires.** Depuis la racine du dépôt, si `data/region.sqlite`
+et `data/aliases.json` correspondent déjà à la version à publier, générer les
+fichiers avec `python3 scripts/prepare-worker-assets.py`. Si
+`data/cloudflare-assets/gtfs/manifest.json` contient déjà cette version, passer
+directement à l’étape 2.
+
+Pour un premier déploiement depuis un clone vierge, ou pour **actualiser les
+horaires**, exécuter ce bloc depuis la racine. Il télécharge l’agrégat régional,
+ajoute les trains SNCF et recalcule les correspondances temps réel. Il prépare
+le nouvel export dans un dossier distinct et conserve l’export précédent.
+
+```sh
+(
+  set -e
+  mkdir -p data
+  lot=$(mktemp -d "$PWD/data/traverse-assets-XXXXXX")
+  python3 -m venv .venv
+  . .venv/bin/activate
+  TRAVERSE_DB="$lot/region.sqlite" TRAVERSE_ALIASES="$lot/aliases.json" \
+    TRAVERSE_BUILD_ALIASES=1 python -m transit.bootstrap
+  python scripts/prepare-worker-assets.py --database "$lot/region.sqlite" \
+    --aliases "$lot/aliases.json" --output "$lot/assets"
+  if [ -d data/cloudflare-assets ]; then mv data/cloudflare-assets "$lot/precedent"; fi
+  mv "$lot/assets" data/cloudflare-assets
+)
+```
+
+**2. Publier l’API.** Installer Node.js 22.19 ou ultérieur avec npm. Depuis
+`cloudflare/`, lancer les commandes suivantes. La connexion Wrangler est
+nécessaire la première fois. Utiliser le compte Cloudflare du projet.
+
+```sh
+npm ci
+npx wrangler login
+npm run deploy
+curl -fsS https://traverse-naq-api.traverse-api-free.workers.dev/api/health
+```
+
+Wrangler publie le code et les fichiers de `data/cloudflare-assets/` ensemble.
+Après chaque actualisation, vérifier dans `/api/health` l’empreinte
+`data.source_sha256` et la date `data.imported_at`. L’instantané du
+9 décembre 2026 indique `data.valid_until = 20271207`, soit le 7 décembre
+2027. C’est la dernière date du calendrier régional. Chaque ligne a ses
+propres jours de circulation. L’actualisation des GTFS et la publication du
+Worker sont manuelles dans ce dépôt.
+
+**3. Relier Netlify.** Pour le projet `traverse-naq`, définir la variable de
+build `TRAVERSE_API_URL` à `https://traverse-naq-api.traverse-api-free.workers.dev`
+dans le contexte de production. Relancer le déploiement de `main`. Le
+`netlify.toml` lance `node scripts/netlify-build.mjs` et publie le dossier
+`web/`. Vérifier l’adresse de l’API dans les
+[réglages publiés](https://traverse-naq.netlify.app/settings.js), puis ouvrir
+une fiche d’arrêt et calculer un trajet. Les mises à jour ultérieures des
+horaires sur le même Worker prennent effet dès son déploiement.
+
+### Variante Python avec disque persistant sur Render
+
+L’ancien hébergement utilise le même front Netlify et sert l’API Python depuis
+Render. Pour utiliser cette variante :
 
 1. Relier le dossier à un dépôt Git privé. Les bases SQLite locales, les caches,
    les fichiers OTP et les journaux sont exclus par `.gitignore` ; ne pas les
@@ -309,9 +369,9 @@ La base dérivée fournie conserve sa provenance dans la table `metadata` (URL,
 date d’import et SHA-256 de l’archive source). Redistribuer les données conformément
 à leur licence ; le code applicatif original de cette version est proposé sous MIT.
 
-## Vélo personnel et transports avec OpenTripPlanner
+## Vélo personnel et transports en local avec OpenTripPlanner
 
-Le mode « Mon vélo + transports » envoie les coordonnées des adresses au moteur
+Avec le serveur Python, le mode « Mon vélo + transports » envoie les coordonnées des adresses au moteur
 OTP, ou les coordonnées des arrêts choisis. Le graphe associe une copie filtrée
 du GTFS agrégé limitée aux réseaux de Gironde, le GTFS SNCF et l’extrait routier
 OSM Aquitaine (qui couvre une emprise plus large que le seul département). OTP

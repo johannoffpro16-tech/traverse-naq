@@ -11,3 +11,11 @@ data/aliases.json
 otp-data/
 *.log
 *.swp
+
+# Données générées et outils de publication de l’API gratuite
+data/cloudflare-export/
+data/cloudflare-assets/
+cloudflare/.wrangler/
+cloudflare/node_modules/
+cloudflare/.dev.vars*
+data/traverse-assets-*/
