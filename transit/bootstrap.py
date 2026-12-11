@@ -45,11 +45,17 @@ def main():
                     output.write(block)
             subprocess.run(['python', '-m', 'transit.rail', str(archive), str(database)], cwd=ROOT, check=True)
 
-    if not aliases.is_file():
+    # Building the producer-to-aggregate GTFS crosswalk is deliberately opt-in.
+    # It loads several large static feeds at once and can exceed the memory
+    # limit of small hosting instances. The API can start without it; realtime
+    # predictions report mapping_missing until a crosswalk is installed.
+    if not aliases.is_file() and os.environ.get('TRAVERSE_BUILD_ALIASES', '').lower() in ('1', 'true', 'yes'):
         print('Construction des correspondances temps réel…', flush=True)
         subprocess.run([
             'python', '-m', 'transit.aliases', '--database', str(database), '--output', str(aliases),
         ], cwd=ROOT, check=True)
+    elif not aliases.is_file():
+        print('Correspondances temps réel différées (TRAVERSE_BUILD_ALIASES=1 pour les construire).', flush=True)
 
     print('Données Traverse prêtes sur le volume persistant.', flush=True)
 
