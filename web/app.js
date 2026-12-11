@@ -80,6 +80,32 @@ async function renderResults() {
     for(const s of favorites)if(s && typeof s.id==='string' && typeof s.name==='string')$('results').append(resultRow(s.name,'Arrêt enregistré','☆',()=>showStop(s.id)));
     return;
   }
+  const globalLine=state.tab==='networks' && !state.network && /^(?:ligne\s+)?([a-z]*\d+[a-z]*)$/i.exec(state.query.trim());
+  if(globalLine){
+    const number=globalLine[1].toLowerCase(), list=$('results'), routes=new Map(), stations=[];
+    let finished=false,available=false;
+    const present=()=>{
+      if(serial!==searchSerial)return;
+      if(!routes.size && !stations.length && !finished)return;
+      list.replaceChildren();heading('Lignes et arrêts',routes.size+stations.length);
+      for(const r of routes.values()){
+        const network=state.networks.find(n=>n.id===r.agency);
+        list.append(resultRow('Ligne '+r.name,[network?.name,r.description].filter(Boolean).join(' · '),modeIcon(r.mode),()=>showRoute(r.id),r.color));
+      }
+      for(const stop of stations)list.append(resultRow(stop.name,'Arrêt · '+stop.id,'○',()=>showStop(stop.id)));
+      if(!routes.size && !stations.length)empty(available?'Aucun résultat dans les données importées.':'Recherche indisponible. Réessayez dans un instant.');
+    };
+    const addRoutes=({items})=>{
+      available=true;
+      for(const r of items)if(String(r.name).toLowerCase()===number)routes.set(r.id,r);
+      present();
+    };
+    heading('Lignes et arrêts',0);empty('Recherche de la ligne…');
+    const tasks=[api('/api/routes',{q:number}).then(addRoutes),
+      ...Object.keys(regionalOffers).map(key=>offerQuery('routes',key,{}).then(addRoutes))];
+    if(state.query.length>=2)tasks.push(api('/api/stops',{q:state.query,limit:80}).then(({items})=>{available=true;stations.push(...items);present();}));
+    await Promise.allSettled(tasks);finished=true;present();return;
+  }
   if(state.tab==='stops' || (state.query.length>=2 && !state.network)) {
     heading('Rechercher un arrêt',0);empty('Recherche des arrêts…');
     try {const data=await api('/api/stops',{q:state.query,network:state.network,limit:80});if(serial!==searchSerial)return;
@@ -120,11 +146,17 @@ async function loadStops() {
 async function showRoute(id) {
   const serial=++state.selection;state.stop=null;state.route=id;showDetails('Chargement de la ligne…');
   try {const d=await api('/api/route',{id});if(serial!==state.selection)return;
-    if(state.network!==d.route.agency){state.network=d.route.agency;$('network').value=state.network;$('location-label').textContent=currentNetwork()?.name || 'Réseau';const routes=await api('/api/routes',{network:state.network});if(serial!==state.selection)return;state.routes=routes.items;renderResults();}
+    if(state.network!==d.route.agency){state.network=d.route.agency;renderPartnerMaps(state.network);$('network').value=state.network;$('location-label').textContent=currentNetwork()?.name || 'Réseau';const routes=await api('/api/routes',{network:state.network});if(serial!==state.selection)return;state.routes=routes.items;renderResults();}
     trackLayer.clearLayers();selectionLayer.clearLayers();networkLayer.clearLayers();
     const group=L.featureGroup();for(const coords of d.tracks)if(coords.length>1)L.polyline(coords,{color:color(d.route.color),weight:4,opacity:.8}).addTo(group);
     group.addTo(trackLayer);if(group.getLayers().length)map.fitBounds(group.getBounds(),{padding:[40,40],maxZoom:14});else if(d.stops.length)map.fitBounds(L.latLngBounds(d.stops.map(s=>[s.lat,s.lon])),{padding:[40,40],maxZoom:14});
     const box=$('details-body');box.replaceChildren(node('p','label',modeName(d.route.mode)),node('h2','',d.route.name+' · '+d.route.description),node('p','',d.stops.length+' points d’arrêt · toutes les variantes de tracé disponibles'));
+    const partner=hubupRoute(d.route);
+    if(partner){
+      const live=node('button','secondary','Suivre la '+d.route.name+' sur Hubup');live.type='button';
+      live.onclick=()=>openPartnerMap(partner.network,partner.path,'Ligne '+d.route.name);
+      box.append(live,node('p','source-note','La carte de l’exploitant affiche les cars qui transmettent leur position.'));
+    }
     if(!d.tracks.length)box.append(node('p','warning','Tracé non fourni par la source. Les arrêts restent consultables.'));
     const reset=node('button','secondary','Effacer le tracé');reset.onclick=()=>{state.route='';state.selection++;trackLayer.clearLayers();$('details').hidden=true;loadStops();loadLive();};box.append(reset);
     const list=node('div','');for(const s of d.stops)list.append(resultRow(s.name,'Consulter les passages','○',()=>showStop(s.id)));box.append(list);$('details').scrollTop=0;loadStops();loadLive();
@@ -392,6 +424,7 @@ async function loadLive() {
     state.liveSources = data.sources;
     view.interrupted ||= failed.size > 0;
     view.message = data.sources?.some(s => s.status === 'select_line') ? 'Sélectionnez une ligne pour les positions SIRI' :
+      data.status === 'not_configured' && hubupRoute(state.routes.find(r=>r.id===route)) ? 'Suivi GPS sur Hubup · ouvrir depuis la fiche de la ligne' :
       data.status === 'not_configured' ? 'Positions non connectées pour ce réseau' : 'Aucune position récente reçue';
     renderLive();
   });
@@ -427,12 +460,17 @@ async function showAlerts() {
     box.append(node('p','muted','Seules les alertes des connecteurs actifs sont affichées. L’absence d’alerte ne garantit pas un trafic normal sur toute la région.'));$('details').scrollTop=0;
   }catch(e){if(serial===state.selection)showDetails(e.message);}
 }
-function openPartnerMap(name){
+function hubupRoute(route){
+  if(route?.agency==='CHARENTE_MARITIME:Operator:17' && route.name==='154')
+    return {network:'Cars régionaux de Charente-Maritime',path:'r/klittoral_V125:RTE:154'};
+  return null;
+}
+function openPartnerMap(name,path='routes',title=name){
   const id=hubupMaps[name];
   if(!id)return;
-  const url='https://livemap.v2.hubup.cloud/network/'+id+'/routes',frame=document.createElement('iframe');
-  frame.title='Hubup · '+name;frame.referrerPolicy='no-referrer';frame.src=url;
-  $('partner-frame').replaceChildren(frame);$('partner-map-title').textContent=name+' · Hubup';
+  const url='https://livemap.v2.hubup.cloud/network/'+id+'/'+path,frame=document.createElement('iframe');
+  frame.title='Hubup · '+title;frame.referrerPolicy='no-referrer';frame.src=url;
+  $('partner-frame').replaceChildren(frame);$('partner-map-title').textContent=title+' · Hubup';
   $('partner-link').href=url;$('partner-map').showModal();
 }
 $('partner-close').onclick=()=>$('partner-map').close();
