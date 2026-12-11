@@ -56,6 +56,7 @@ function setTab(tab) {
 }
 async function chooseNetwork(id,fly=true) {
   state.network=id;state.route='';state.stop=null;state.query='';$('search').value='';state.selection++;$('network').value=id;trackLayer.clearLayers();selectionLayer.clearLayers();journeyLayer.clearLayers();$('details').hidden=true;
+  renderPartnerMaps(id);
   const n=currentNetwork();$('location-label').textContent=n?.name || 'Nouvelle-Aquitaine';
   state.routes=[];if(fly){if(n && n.south!==null)map.fitBounds([[n.south,n.west],[n.north,n.east]],{padding:[35,35],maxZoom:13});else map.fitBounds(regionBounds);}
   renderNetworkMarkers();renderLive();
@@ -426,6 +427,23 @@ async function showAlerts() {
     box.append(node('p','muted','Seules les alertes des connecteurs actifs sont affichées. L’absence d’alerte ne garantit pas un trafic normal sur toute la région.'));$('details').scrollTop=0;
   }catch(e){if(serial===state.selection)showDetails(e.message);}
 }
+function openPartnerMap(name){
+  const id=hubupMaps[name];
+  if(!id)return;
+  const url='https://livemap.v2.hubup.cloud/network/'+id+'/routes',frame=document.createElement('iframe');
+  frame.title='Hubup · '+name;frame.referrerPolicy='no-referrer';frame.src=url;
+  $('partner-frame').replaceChildren(frame);$('partner-map-title').textContent=name+' · Hubup';
+  $('partner-link').href=url;$('partner-map').showModal();
+}
+$('partner-close').onclick=()=>$('partner-map').close();
+$('partner-map').addEventListener('close',()=>$('partner-frame').replaceChildren());
+function partnerButton(name){
+  const button=node('button','text-button',name+' · Hubup');button.type='button';button.onclick=()=>openPartnerMap(name);return button;
+}
+function renderPartnerMaps(id){
+  const names=hubupByNetwork[(id || '').split(':')[0]] || [];
+  const nav=$('partner-maps');nav.replaceChildren(...names.map(partnerButton));nav.hidden=!names.length;
+}
 function showCoverage() {
   const box=$('coverage-body');box.replaceChildren(node('p','','La carte rassemble l’offre de Nouvelle-Aquitaine Mobilités et les catalogues GTFS complémentaires des exploitants. Les itinéraires adresse-à-adresse sont calculés séparément par Transitous/MOTIS : leur couverture dépend des flux intégrés à ce service.'));
   box.append(node('p','','Le temps réel propre à Traverse est superposé seulement lorsque les courses et arrêts Transitous peuvent être reliés sans ambiguïté aux données GTFS importées. Cela complète l’affichage du trajet ; les horaires théoriques fournis par Transitous restent la base du calcul.'));
@@ -439,8 +457,8 @@ function showCoverage() {
   box.append(node('h3','','Sources complémentaires de positions et de passages'),extraList);
   const partner=node('details',''),links=node('ul','');
   partner.append(node('summary','','Cartes publiques Hubup'));
-  for(const [name,id] of Object.entries(hubupMaps)){
-    const a=node('a','',name),li=node('li','');a.href='https://livemap.v2.hubup.cloud/network/'+id+'/routes';a.target='_blank';a.rel='noopener noreferrer';li.append(a);links.append(li);
+  for(const name of Object.keys(hubupMaps)){
+    const li=node('li','');li.append(partnerButton(name));links.append(li);
   }
   partner.append(node('p','','Accès aux cartes des exploitants. Seuls les flux raccordés à Traverse alimentent directement cette carte.'),links);box.append(partner);
   const table=node('table','coverage-table'),head=node('thead',''),tr=node('tr','');for(const label of ['Réseau','Carte','Horaires','Positions','Trafic','Vélos'])tr.append(node('th','',label));head.append(tr);table.append(head);const tbody=node('tbody','');

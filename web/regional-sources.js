@@ -18,6 +18,12 @@ const hubupMaps = {
   'Escape Tè': 7443869, 'Couralin': 4340829, 'Biscabus': 2176475,
   'Yégo': 6285631, 'Cars des Landes': 8339633
 };
+const hubupByNetwork = {
+  CHARENTE_MARITIME:['Cars régionaux de Charente-Maritime','Fouras – Aix'],
+  CREUSE:['Cars de la Creuse'], CA_LIMOGES_METROPOLE:['Limoges périurbain','Navette aéroport de Limoges'],
+  CA_GRAND_DAX:['Couralin'], MACS:['Yégo'], BISCARROSSE:['Biscabus'],
+  LANDES:['Cars des Landes','Côte Landes Nature','Escape Tè']
+};
 const offerMetadata = {
   "agen": {
     "routes": 70,

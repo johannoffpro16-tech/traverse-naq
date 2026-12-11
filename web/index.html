@@ -41,6 +41,7 @@
       <button data-tab="stops" aria-pressed="false">Arrêts</button>
       <button data-tab="favorites" aria-pressed="false">Favoris</button>
     </nav>
+    <nav id="partner-maps" aria-label="Cartes des exploitants" hidden></nav>
     <div class="list-heading"><h2 id="list-title">Explorer la région</h2><span id="list-count"></span></div>
     <div id="results" class="results" aria-live="polite"><p class="empty">Chargement des réseaux…</p></div>
     <footer class="sidebar-footer"><div class="foot-stats" id="stats">Connexion aux données…</div><button id="coverage-button" class="text-button">Données & couverture ↗</button><small>Traverse · Projet indépendant, non affilié à la Région ou aux opérateurs</small></footer>
@@ -61,6 +62,7 @@
     <div class="map-status"><span id="live-status" role="status">Connexion au temps réel…</span><span id="clock"></span></div>
     <section id="details" class="details" hidden aria-label="Détails de la sélection"><button id="close-details" class="close" aria-label="Fermer les détails">×</button><div id="details-body"></div></section>
   </main>
+  <dialog id="partner-map"><div class="dialog-header"><h2 id="partner-map-title">Carte de l’exploitant</h2><button id="partner-close" class="close" aria-label="Fermer">×</button></div><div id="partner-frame"></div><a id="partner-link" class="text-button" target="_blank" rel="noopener noreferrer">Ouvrir sur Hubup ↗</a></dialog>
   <dialog id="coverage"><div class="dialog-header"><div><p class="eyebrow">TRANSPARENCE DES DONNÉES</p><h2>Ce que couvre Traverse</h2></div><button id="close-coverage" class="close" aria-label="Fermer">×</button></div><div id="coverage-body"></div></dialog>
   <dialog id="community-dialog"><h2>À bord</h2><p id="community-course"></p><label>Affluence <select id="community-level"><option value="">Non renseignée</option><option>Places assises</option><option>Debout</option><option>Complet</option></select></label><p><label><input id="community-gps" type="checkbox"> Partager ma position approximative pendant 15 minutes</label></p><button class="tool" id="community-send">Partager avec les voyageurs</button><button class="tool" id="community-close">Fermer</button><p role="status" id="community-status"></p></dialog>
   <button hidden id="community-end" style="position:fixed;bottom:2rem;left:1rem;z-index:1500" class="tool">Arrêter mon partage</button>

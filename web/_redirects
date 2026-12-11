@@ -3,7 +3,6 @@
 /regional-data/tanlib  https://api.pysae.com/api/v4/groups/tanlib/gtfs-rt  200
 /regional-data/correze  https://api.pysae.com/api/v4/groups/transdev-lignes-regulieres-correze/gtfs-rt  200
 /regional-data/deux-sevres  https://api.pysae.com/api/v4/groups/deux-sevres/gtfs-rt  200
-/regional-offer/rrtl  https://gtfs-rt.infra-hubup.fr/rrtl/current/gtfs  200
 /regional-data/rrtl-rt  https://gtfs-rt.infra-hubup.fr/rrtl/realtime  200
 /regional-data/yelo-rt  https://gtfs.bus-tracker.fr/gtfs-rt/yelo/  200
 /regional-data/niort-tu  https://gtfs.bus-tracker.fr/gtfs-rt/niort/trip-updates  200

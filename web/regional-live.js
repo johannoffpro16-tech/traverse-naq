@@ -596,7 +596,7 @@ const yeloAlternative = {id:'yelo-rt',network:'CA_LA_ROCHELLE:Operator:YELOLaRoc
 regionalFeeds.push(rrtl,limoges,niortAlternative,niortPositions,yeloAlternative);
 const regionalCache = new Map(), vehicleRequests = new WeakMap();
 function includesNetwork(feed,id){return feed.network===id || feed.also?.includes(id);}
-function readRegionalMessage(feed) {
+function readRegionalMessage(feed,regionalView=false) {
   const cached=regionalCache.get(feed.url);
   if(cached && Date.now()<cached.until)return cached.request;
   const request=Promise.all([import('./gtfs-positions.mjs'),fetch(feed.url,{signal:AbortSignal.timeout(8500)})])
@@ -609,7 +609,7 @@ function readRegionalMessage(feed) {
       if(!ts || message.header.incrementality===1 || now-ts>900 || ts>now+60)throw Error('Flux périmé ou différentiel');
       return message;
     });
-  regionalCache.set(feed.url,{request,until:Date.now()+30000});return request;
+  regionalCache.set(feed.url,{request,until:Date.now()+(regionalView && feed.url.startsWith('/regional-data/')?60000:30000)});return request;
 }
 function regionalVehicles(message, feed, now) {
   if (!message.header || message.header.incrementality === 1) throw Error('Format de flux non pris en charge');
@@ -642,8 +642,8 @@ function regionalVehicles(message, feed, now) {
   return vehicles;
 }
 
-function readRegionalFeed(feed) {
-  const raw=readRegionalMessage(feed);
+function readRegionalFeed(feed,regionalView) {
+  const raw=readRegionalMessage(feed,regionalView);
   if(vehicleRequests.has(raw))return vehicleRequests.get(raw);
   const request=Promise.all([raw,feed===rrtl?offerQuery('rtRoutes','rrtl',{}):feed.lines]).then(([message,lines])=>
     regionalVehicles(message,{...feed,lines},Date.now()/1000));

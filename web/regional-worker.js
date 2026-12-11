@@ -67,7 +67,7 @@ function parseBase(bytes,feed) {
 async function load(feed) {
   let cached=bundles.get(feed);
   if(cached && Date.now()<cached.until)return cached.request;
-  const urls=['/regional-offer/'+feed];
+  const urls=[feed==='rrtl'?'https://gtfs-rt.infra-hubup.fr/rrtl/current/gtfs':'/regional-offer/'+feed];
   if(regionalOffers[feed])urls.push('/offer-'+feed+'.zip');
   const request=(async()=>{
     for(const url of urls){
